@@ -137,14 +137,24 @@ MESH_EDGES = "slideviz_mesh_edges"  # metadata key of a mesh's named edge layer
 # a flat view needs no depth test; with one, layers on the same plane can hide each other's lines
 MESH_BLENDING = "translucent_no_depth"
 
-# spt_viewer_layers.py output beside the predictions, per H&E slide: the SPT simulated necrosis, one mask per dose
-# rule, on the CYP2E1 readout's grid; the run's record holds each slide's simulated share per rule
+# spt_viewer_layers.py output beside the predictions, per H&E slide, on the CYP2E1 readout's grid: per lobule position
+# the SPT simulated necrosis (0 to SIMULATED_SCALE for 0 to 1) and the predicted CYP2E1 (the simulation's CYP2E1 at
+# the position, stored as a readout position); the run's record holds each slide's simulated share per layer
 SIMULATED_SUFFIX = "_simulated_necrosis.npz"
 SIMULATED_RECORDS = "simulated_necrosis*.json"
 SIMULATED_NAME = "simulated necrosis"
+PREDICTED_NAME = "predicted CYP2E1"
+SIMULATED_SCALE = 250
 SIMULATED_RGB = (230 / 255, 159 / 255, 0.0)  # Okabe-Ito orange, the simulation's colour in the SPT report
-SIMULATED_LOOK = CALL_LOOK | {"colormap": CALL_LOOK["colormap"] | {
-    "colors": [[0.0, 0.0, 0.0, 0.0], [*SIMULATED_RGB, 1.0]], "name": SIMULATED_NAME}}
+# opacity follows the value: clear at 0, the layer's opacity at 1
+SIMULATED_LOOK = {
+    "colormap": {"colors": [[0.0, 0.0, 0.0, 0.0], [*SIMULATED_RGB, 1.0]], "controls": [0.0, 1.0],
+                 "interpolation": "linear", "name": SIMULATED_NAME},
+    "contrast_limits": (0.0, float(SIMULATED_SCALE)),
+    "opacity": CALL_LOOK["opacity"],
+    "blending": "translucent_no_depth",
+    "interpolation2d": "nearest",
+}
 
 # scripts/zonation_layers.py output beside the predictions, per DAB slide: the CYP2E1 landscape and its lobule borders
 LOBULES_SUFFIX = "_lobules.npz"
@@ -299,8 +309,14 @@ def lobule_borders(path: Path, animal: str, sha256: str | None) -> Image:
                  blending=MESH_BLENDING)
 
 
+def sidecar_folder(row) -> Path:
+    """The folder of a slide's sidecar: beside its image, or the indexed folder itself when the image lies outside it."""
+    file = Path(row["file"])
+    return Path(row["directory"]) if file.parts[:1] == ("..",) else (Path(row["directory"]) / file).parent
+
+
 def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
-    """The stored simulated necrosis of one H&E slide as one hidden see-through layer per dose rule."""
+    """The stored SPT layers of one H&E slide, hidden: per lobule position the simulated necrosis and the predicted CYP2E1."""
     import numpy as np
 
     with np.load(path) as stored:
@@ -308,11 +324,22 @@ def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
             raise ValueError(f"drawn on {stored['reference']}, not on {reference}")
         shape = tuple(int(v) for v in stored["shape"])
         um = float(stored["um_per_px"])
-        labels = json.loads(str(stored["labels"]))
-        masks = {key: np.unpackbits(stored[key], count=shape[0] * shape[1]).reshape(shape) for key in labels}
-    # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
-    return [Image(mask, name=layer_name(animal, f"{SIMULATED_NAME}, {labels[key]}"), scale=(um, um), units="um",
-                  visible=False, **SIMULATED_LOOK) for key, mask in masks.items()]
+        labels, kinds = json.loads(str(stored["labels"])), json.loads(str(stored["kinds"]))
+        values = {key: stored[key] for key in labels}
+    layers = []
+    for key, value in values.items():
+        if value.shape != shape:
+            raise ValueError(f"{key} is {value.shape}, not {shape}")
+        # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
+        place = {"scale": (um, um), "units": "um", "visible": False}
+        if kinds[key] == "necrosis":
+            layers.append(Image(value, name=layer_name(animal, f"{SIMULATED_NAME}, {labels[key]}"), **place,
+                                **SIMULATED_LOOK))
+        else:
+            layers.append(Image(gradient_steps(value), name=layer_name(animal, f"{PREDICTED_NAME}, {labels[key]}"),
+                                **place, colormap=STEP_COLOURS, opacity=STEP_OPACITY, contrast_limits=(0, STEPS),
+                                interpolation2d="nearest"))
+    return layers
 
 
 @thread_worker
@@ -524,8 +551,7 @@ class SlideList(QWidget):
     @staticmethod
     def _sidecar(row) -> Slide | None:
         """A slide's full sidecar with its nested fields such as the registration, or None when absent."""
-        path = slide_path(row)
-        sidecar = find_sidecar(path.parent, path.name.split(".")[0])
+        sidecar = find_sidecar(sidecar_folder(row), Path(row["file"]).name.split(".")[0])
         return Slide(**json.loads(sidecar.read_text())) if sidecar else None
 
     @classmethod
@@ -636,15 +662,15 @@ class SlideList(QWidget):
         return self._necrosis_areas[data]
 
     def _simulated_lines(self, directory: str, slides: list) -> list[str]:
-        """Info lines with each H&E slide's simulated necrotic share per dose rule, from the newest run record."""
+        """Info lines with each H&E slide's simulated necrotic share per lobule position, from the newest run record."""
         record = self._simulated_record(directory)
         lines = []
         for row in slides:
             shares = record.get("slides", {}).get(slide_stem(row))
             if row["stain"] != REFERENCE_STAIN or not shares:
                 continue
-            lines.append(f"<br><b>Simulated necrosis</b> (SPT, {record['written'][:10]})")
-            lines.extend(f"{record['rules'][key]['label']}: {share:.0f}%" for key, share in shares.items())
+            lines.append(f"<br><b>Simulated necrosis</b> (SPT, best fit, {record['written'][:10]})")
+            lines.extend(f"{record['layers'][key]['label']}: {share:.0f}%" for key, share in shares.items())
         return lines
 
     def _simulated_record(self, data: str) -> dict:
@@ -715,7 +741,7 @@ class SlideList(QWidget):
             affine = napari_affine(registration, reference_um or info.pixel_size_um)
         field = None
         if registration is not None and reference_um and self._reference_shapes:
-            field = load_field(path.parent, registration)
+            field = load_field(sidecar_folder(row), registration)
 
         shown_um = info.pixel_size_um
         if field is not None:
@@ -893,7 +919,7 @@ class SlideList(QWidget):
             )
 
     def _load_simulated(self, slides: list) -> None:
-        """Add each H&E slide's stored simulated necrosis, one hidden layer per dose rule, on that slide's grid."""
+        """Add each H&E slide's stored SPT layers, hidden, on that slide's grid."""
         directory = settings.predictions_dir(Path(slides[0]["directory"]))
         if directory is None or not directory.is_dir():
             return

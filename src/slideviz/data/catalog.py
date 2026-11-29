@@ -81,8 +81,9 @@ def read_sidecars(directory: Path,
             log.info("skipping %s (%s)", path.name, data["excluded"])
             continue
         data["directory"] = str(root)  # the indexed root
-        # path relative to the indexed root, subdirectories kept
-        data["file"] = str(path.relative_to(root).with_name(data["file"]))
+        # path relative to the indexed root, subdirectories kept; a view folder's sidecar names an image elsewhere
+        # (../APAP_zarr/<stem>.zarr), which stays relative to the root
+        data["file"] = os.path.relpath(os.path.normpath(path.parent / data["file"]), root)
         if data["file"] in seen:
             raise ValueError(f"{data['file']} is named by both {seen[data['file']]} and {path}")
         seen[data["file"]] = path
