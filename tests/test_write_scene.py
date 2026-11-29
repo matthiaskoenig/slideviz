@@ -13,6 +13,7 @@ import zarr
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
 import write_scene
+from slide_store import LEVEL0_UM, make_slides
 
 SCHEMA = json.loads((Path(__file__).resolve().parents[1] / "schemas" / "scene-1.schema.json").read_text())
 UM = 2.0
@@ -60,10 +61,14 @@ def make_lobules(tmp_path: Path) -> Path:
     return path
 
 
+def write(tmp_path: Path, polygons: Path, size_um: str, lobules: Path, out: Path, **kwargs) -> dict:
+    return write_scene.write(polygons, size_um, lobules, out, make_slides(tmp_path, HE), **kwargs)
+
+
 @pytest.fixture
 def scene(tmp_path: Path) -> tuple[Path, dict]:
     out = tmp_path / "out"
-    write_scene.write(make_field(tmp_path), "5:20", make_lobules(tmp_path), out)
+    write(tmp_path, make_field(tmp_path), "5:20", make_lobules(tmp_path), out)
     return out, json.loads((out / "scene.json").read_text())
 
 
@@ -97,6 +102,19 @@ def test_scene_valid(scene: tuple[Path, dict]) -> None:
     assert spec["origin_um"] == [-4.0, -4.0]  # [x, y], 2 px before x = 0 and y = 0
 
 
+def test_scene_names_its_slide(scene: tuple[Path, dict]) -> None:
+    out, doc = scene
+    assert doc["slide"] == {"name": HE, "um_per_px": LEVEL0_UM}
+    # the file on disk validates against the vendored scene/1 schema, which knows `slide`
+    jsonschema.validate(json.loads((out / "scene.json").read_text()), SCHEMA)
+    assert "slide" in SCHEMA["properties"]
+
+
+def test_slide_missing_named(tmp_path: Path) -> None:
+    with pytest.raises(FileNotFoundError, match=f"no slide {HE}"):
+        write_scene.write(make_field(tmp_path), "5:20", make_lobules(tmp_path), tmp_path / "out", tmp_path / "none")
+
+
 def test_frame_matches_walls(scene: tuple[Path, dict]) -> None:
     out, doc = scene
     (spec,) = doc["maps"]
@@ -120,14 +138,14 @@ def test_window_without_section_fails(tmp_path: Path) -> None:
     data["position"][:] = np.nan
     np.savez_compressed(lobules, **data)
     with pytest.raises(ValueError, match="no position"):
-        write_scene.write(make_field(tmp_path), "5:20", lobules, tmp_path / "out")
+        write(tmp_path, make_field(tmp_path), "5:20", lobules, tmp_path / "out")
 
 
 def test_missing_input_named(tmp_path: Path) -> None:
     with pytest.raises(FileNotFoundError, match="lobules file is missing.*zonation_layers.py"):
-        write_scene.write(make_field(tmp_path), "5:20", tmp_path / "none_lobules.npz", tmp_path / "out")
+        write(tmp_path, make_field(tmp_path), "5:20", tmp_path / "none_lobules.npz", tmp_path / "out")
     with pytest.raises(FileNotFoundError, match="polygons file is missing.*mesh/polygons.py"):
-        write_scene.write(tmp_path / "none.geojson", "5:20", make_lobules(tmp_path), tmp_path / "out")
+        write(tmp_path, tmp_path / "none.geojson", "5:20", make_lobules(tmp_path), tmp_path / "out")
 
 
 def working_xy() -> tuple[np.ndarray, np.ndarray]:
@@ -169,7 +187,7 @@ def test_cell_maps_share_the_zonation_grid(tmp_path: Path) -> None:
     calls[unmeasured] = 255
     calls[23, 62] = 255  # x = 74 um, y = 16 um: a pixel inside the necrotic block, among 1s
     out = tmp_path / "out"
-    doc = write_scene.write(make_field(tmp_path), "5:20", make_lobules(tmp_path), out,
+    doc = write(tmp_path, make_field(tmp_path), "5:20", make_lobules(tmp_path), out,
                             cyp2e1=make_readout(tmp_path, readout), necrosis=make_calls(tmp_path, calls, UM))
     jsonschema.validate(doc, SCHEMA)
     maps = maps_of(out, doc)
@@ -207,7 +225,7 @@ def test_necrosis_resampled_from_level_grid(tmp_path: Path) -> None:
     X, Y = np.meshgrid(x, y)
     block = (X >= 20) & (X < 60) & (Y >= 30) & (Y < 70)
     out = tmp_path / "out"
-    doc = write_scene.write(make_field(tmp_path), "5:20", make_lobules(tmp_path), out,
+    doc = write(tmp_path, make_field(tmp_path), "5:20", make_lobules(tmp_path), out,
                             necrosis=make_calls(tmp_path, block, fine))
     spec, array = maps_of(out, doc)["necrosis"]
     necrosis = array[:]
@@ -230,13 +248,13 @@ def test_cell_maps_of_another_slide_rejected(tmp_path: Path) -> None:
     data["reference"] = "mouse_y_he"
     np.savez_compressed(readout, **data)
     with pytest.raises(ValueError, match="cyp2e1 map belongs to mouse_y_he, not mouse_x_he"):
-        write_scene.write(make_field(tmp_path), "5:20", make_lobules(tmp_path), tmp_path / "out", cyp2e1=readout)
+        write(tmp_path, make_field(tmp_path), "5:20", make_lobules(tmp_path), tmp_path / "out", cyp2e1=readout)
 
 
 def test_readout_on_another_grid_rejected(tmp_path: Path) -> None:
     readout = make_readout(tmp_path, np.full((SHAPE[0] // 2, SHAPE[1] // 2), 125))
     with pytest.raises(ValueError, match="cyp2e1 map .* is not on the working grid"):
-        write_scene.write(make_field(tmp_path), "5:20", make_lobules(tmp_path), tmp_path / "out", cyp2e1=readout)
+        write(tmp_path, make_field(tmp_path), "5:20", make_lobules(tmp_path), tmp_path / "out", cyp2e1=readout)
 
 
 def make_polygons(tmp_path: Path, tags: tuple[str, ...]) -> Path:
@@ -254,7 +272,7 @@ def make_polygons(tmp_path: Path, tags: tuple[str, ...]) -> Path:
 def test_polygons_scene_validates(tmp_path: Path) -> None:
     tags = ("vessel_wall", "portal_wall", "central_wall", "section_edge", "necrosis_border", "field_cut")
     out = tmp_path / "out"
-    doc = write_scene.write(make_polygons(tmp_path, tags), "5:20", make_lobules(tmp_path), out)
+    doc = write(tmp_path, make_polygons(tmp_path, tags), "5:20", make_lobules(tmp_path), out)
     jsonschema.validate(doc, SCHEMA)
     jsonschema.validate(json.loads((tmp_path / "m_polygons_1um.geojson").read_text()),
                         json.loads((Path(__file__).resolve().parents[1] / "schemas" / "polygons-1.schema.json").read_text()))
@@ -266,7 +284,7 @@ def test_polygons_scene_validates(tmp_path: Path) -> None:
 
 
 def test_polygons_scene_walls_are_those_present(tmp_path: Path) -> None:
-    doc = write_scene.write(make_polygons(tmp_path, ("portal_wall", "field_cut")), "2.5:10", make_lobules(tmp_path),
+    doc = write(tmp_path, make_polygons(tmp_path, ("portal_wall", "field_cut")), "2.5:10", make_lobules(tmp_path),
                             tmp_path / "out")
     assert doc["mesh"]["size"]["walls"] == ["portal_wall"] and doc["mesh"]["size"]["dist_min_um"] == 5.0
 
@@ -274,11 +292,11 @@ def test_polygons_scene_walls_are_those_present(tmp_path: Path) -> None:
 @pytest.mark.parametrize("size_um", ["20:5", "5", "0:5", "a:b"])
 def test_polygons_scene_size_rejected(tmp_path: Path, size_um: str) -> None:
     with pytest.raises(ValueError, match="--size-um"):
-        write_scene.write(make_polygons(tmp_path, ("portal_wall",)), size_um, make_lobules(tmp_path), tmp_path / "out")
+        write(tmp_path, make_polygons(tmp_path, ("portal_wall",)), size_um, make_lobules(tmp_path), tmp_path / "out")
 
 
 def test_old_polygons_rejected(tmp_path: Path) -> None:
     path = make_polygons(tmp_path, ("portal_wall",))
     path.write_text(path.read_text().replace("polygons/1", "polygons/0"))
     with pytest.raises(ValueError, match="is not polygons/1"):
-        write_scene.write(path, "5:20", make_lobules(tmp_path), tmp_path / "out")
+        write(tmp_path, path, "5:20", make_lobules(tmp_path), tmp_path / "out")

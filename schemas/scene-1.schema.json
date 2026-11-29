@@ -279,6 +279,28 @@
       ],
       "type": "object"
     },
+    "Slide": {
+      "additionalProperties": false,
+      "description": "The slide whose um frame a scene (and the result of a run on it) uses: um is the pixel index\nof level 0 of the slide times `um_per_px`, x along the columns and y along the rows, so the\ncentre of level-0 pixel (row i, col j) is at `(j, i) * um_per_px`.",
+      "properties": {
+        "name": {
+          "description": "Name of the slide, as the slide store names it (e.g. `mouse_apap_281mg_m1_he`).",
+          "minLength": 1,
+          "type": "string"
+        },
+        "um_per_px": {
+          "description": "Pixel size of level 0 of the slide in um, must be > 0 and finite.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "name",
+        "um_per_px"
+      ],
+      "type": "object"
+    },
     "Units": {
       "additionalProperties": false,
       "properties": {
@@ -335,6 +357,17 @@
     },
     "mesh": {
       "$ref": "#/$defs/MeshSource"
+    },
+    "slide": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/Slide"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "description": "The slide whose um frame the scene uses, if it comes from one (a viewer lays the slide\nimage under the mesh with it)."
     },
     "units": {
       "$ref": "#/$defs/Units"

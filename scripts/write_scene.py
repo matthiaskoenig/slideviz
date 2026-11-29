@@ -9,6 +9,10 @@ y = row). Optional maps on the same grid and crop:
   (0) and high (1) of its 500 um window;
 - necrosis: the call_E map of necrosis_slides.py, 1 necrotic or 0, each working pixel by the majority of its calls.
 
+The scene names its slide: slide.name is the H&E slide of the lobules file (reference), slide.um_per_px the pixel size
+of its level 0 read from the slide's header in --slides (OME-Zarr metadata); the scene's um frame is the level-0 pixel
+index times it, which is how mesh/polygons.py and zonation_layers.py write their frames.
+
 Pixels without a value (outside the section, not tissue, not measured) take the nearest valid one; the share of such
 pixels and the source of each map are in the provenance attribute of its Zarr array (scene/1 has no field for them).
 Runs in the uv env.
@@ -31,6 +35,7 @@ from zarr.codecs import ZstdCodec
 from slideviz.analysis.dab import NO_TISSUE, POSITION_SCALE
 from slideviz.analysis.prediction import calls_on_grid, read_calls
 from slideviz.data.registration import sha256
+from slideviz.io.reader import find_slide, slide_info
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mesh"))
 from tags import DIST_MAX, DIST_MIN, REFINED
@@ -141,12 +146,21 @@ def polygons_points(path: Path) -> tuple[np.ndarray, set[str]]:
     return np.asarray(points, float), edge_tags
 
 
-def write(polygons: Path, size_um: str, lobules: Path, out: Path, cyp2e1: Path | None = None,
+def slide_frame(slides: Path, name: str) -> dict:
+    """The scene's slide: its name and the pixel size of level 0, from the header of the slide in `slides`."""
+    um_per_px = float(slide_info(find_slide(slides, name)).pixel_size_um)
+    if not (np.isfinite(um_per_px) and um_per_px > 0):
+        raise ValueError(f"slide {name} has pixel size {um_per_px} um; scene/1 needs a positive one")
+    return {"name": name, "um_per_px": um_per_px}
+
+
+def write(polygons: Path, size_um: str, lobules: Path, out: Path, slides: Path, cyp2e1: Path | None = None,
           necrosis: Path | None = None) -> dict:
     """Write out/scene.json and out/maps/<id>.zarr; the scene document, validated against scene/1.
 
     The mesh is the polygons/1 file `polygons`, meshed by slidesim with the size field `size_um` (SMALL:LARGE). The size
-    field measures from the refined wall tags the polygons file has: slidesim rejects a wall tag it lacks.
+    field measures from the refined wall tags the polygons file has: slidesim rejects a wall tag it lacks. `slides` is
+    the folder of the H&E slide the lobules file names, for the scene's slide frame.
     """
     small, large = parse_size(size_um)
     inputs = ((polygons, "polygons file", "mesh/polygons.py"),
@@ -162,8 +176,9 @@ def write(polygons: Path, size_um: str, lobules: Path, out: Path, cyp2e1: Path |
         um = float(stored["working_um_per_px"])
         origin_rc = np.asarray(stored["working_origin_um"], float)
         reference = str(stored["reference"]) if "reference" in stored else None
-    if (cyp2e1 or necrosis) and reference is None:
+    if reference is None:
         raise ValueError(f"{lobules} names no H&E slide (reference); rebuild it with scripts/zonation_layers.py")
+    slide = slide_frame(slides, reference)
     origin_xy = origin_rc[::-1]  # [row, col] to [x, y]
 
     rows, cols = window(points_um, um, origin_xy, position.shape)
@@ -194,6 +209,7 @@ def write(polygons: Path, size_um: str, lobules: Path, out: Path, cyp2e1: Path |
         "mesh": mesh,
         "maps": [{"id": map_id, "path": map_path(map_id), "units": "1", "um_per_px": um, "origin_um": origin_um}
                  for map_id in maps],
+        "slide": slide,
     }
     jsonschema.validate(scene, json.loads(SCHEMA.read_text()))
     (out / "scene.json").write_text(json.dumps(scene, indent=2) + "\n")
@@ -208,11 +224,13 @@ def main() -> None:
     parser.add_argument("--size-um", metavar="SMALL:LARGE", required=True,
                         help="element size at the walls and far from them, in um")
     parser.add_argument("--lobules", type=Path, required=True, help="<stem>_lobules.npz of zonation_layers.py")
+    parser.add_argument("--slides", type=Path, required=True,
+                        help="folder of the H&E slide (OME-Zarr) the lobules file names, for its level-0 pixel size")
     parser.add_argument("--cyp2e1", type=Path, help="<stem>_cyp2e1_readout.npz of cyp2e1_readout.py, for a cyp2e1 map")
     parser.add_argument("--necrosis", type=Path, help="call map of necrosis_slides.py, for a necrosis map")
     parser.add_argument("--out", type=Path, required=True, help="the scene folder")
     args = parser.parse_args()
-    scene = write(args.polygons, args.size_um, args.lobules, args.out, cyp2e1=args.cyp2e1, necrosis=args.necrosis)
+    scene = write(args.polygons, args.size_um, args.lobules, args.out, args.slides, cyp2e1=args.cyp2e1, necrosis=args.necrosis)
     for spec in scene["maps"]:
         array = zarr.open_array(args.out / spec["path"], mode="r")
         filled = array.attrs["provenance"]["filled_share"]

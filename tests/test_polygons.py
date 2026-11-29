@@ -105,6 +105,7 @@ def test_polygons_1_is_exact(tmp_path: Path, variant: str, margin: int) -> None:
 @pytest.mark.parametrize("margin", [0, 6])
 def test_slidesim_accepts_the_polygons(tmp_path: Path, variant: str, margin: int) -> None:
     import write_scene
+    from slide_store import make_slides
 
     made = run_polygons(tmp_path, variant, margin)
     lobules = tmp_path / "syn_lobules.npz"
@@ -112,7 +113,7 @@ def test_slidesim_accepts_the_polygons(tmp_path: Path, variant: str, margin: int
     np.savez(lobules, position=position, lumen_class=np.zeros((N, N), np.uint8), working_um_per_px=1.0,
              working_origin_um=np.array([0.0, 0.0]), reference="syn")
     out = tmp_path / "scene"
-    write_scene.write(made["path"], "5:20", lobules, out)
+    write_scene.write(made["path"], "5:20", lobules, out, make_slides(tmp_path, "syn"))
     result = subprocess.run([str(SLIDESIM), "mesh", str(out / "scene.json"), "--out", str(tmp_path / "mesh")],
                             capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr[-2000:]
