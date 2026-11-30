@@ -138,12 +138,12 @@ MESH_EDGES = "slideviz_mesh_edges"  # metadata key of a mesh's named edge layer
 MESH_BLENDING = "translucent_no_depth"
 
 # spt_viewer_layers.py output beside the predictions, per H&E slide, on the CYP2E1 readout's grid: per lobule position
-# the SPT simulated necrosis (0 to SIMULATED_SCALE for 0 to 1) and the predicted CYP2E1 (the simulation's CYP2E1 at
-# the position, stored as a readout position); the run's record holds each slide's simulated share per layer
+# the SPT simulated necrosis (0 to SIMULATED_SCALE for 0 to 1) and the pattern-6 CYP2E1 (the healthy CYP2E1 of
+# pattern 6, the model's input, at the position, stored as a readout position); the run's record holds each slide's simulated share per layer
 SIMULATED_SUFFIX = "_simulated_necrosis.npz"
 SIMULATED_RECORDS = "simulated_necrosis*.json"
 SIMULATED_NAME = "simulated necrosis"
-PREDICTED_NAME = "predicted CYP2E1"
+PATTERN_NAME = "pattern-6 CYP2E1"
 SIMULATED_SCALE = 250
 SIMULATED_RGB = (230 / 255, 159 / 255, 0.0)  # Okabe-Ito orange, the simulation's colour in the SPT report
 # opacity follows the value: clear at 0, the layer's opacity at 1
@@ -316,7 +316,7 @@ def sidecar_folder(row) -> Path:
 
 
 def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
-    """The stored SPT layers of one H&E slide, hidden: per lobule position the simulated necrosis and the predicted CYP2E1."""
+    """The stored SPT layers of one H&E slide, hidden: per lobule position the simulated necrosis and the pattern-6 CYP2E1."""
     import numpy as np
 
     with np.load(path) as stored:
@@ -336,7 +336,7 @@ def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
             layers.append(Image(value, name=layer_name(animal, f"{SIMULATED_NAME}, {labels[key]}"), **place,
                                 **SIMULATED_LOOK))
         else:
-            layers.append(Image(gradient_steps(value), name=layer_name(animal, f"{PREDICTED_NAME}, {labels[key]}"),
+            layers.append(Image(gradient_steps(value), name=layer_name(animal, f"{PATTERN_NAME}, {labels[key]}"),
                                 **place, colormap=STEP_COLOURS, opacity=STEP_OPACITY, contrast_limits=(0, STEPS),
                                 interpolation2d="nearest"))
     return layers
