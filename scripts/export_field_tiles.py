@@ -10,7 +10,8 @@ A slide is named by the stem of its sidecar in --slides (<stem>.json or <stem>.o
 the image file and gives the slide's block, animal, species and dose (none for rat). A field is a slide and
 its centre in level-0 px (row, col); --slide takes a whole slide, as the square around its tissue and a tile
 beyond each side. Tiles are cut as for training (same size, level and tissue rule; --tile-um and
---target-um-per-px as given to export_tiles.py), every --stride-um.
+--target-um-per-px as given to export_tiles.py), every --stride-um. One field per slide and run: tiles are named
+by slide, row and column; a slide named twice is refused.
 """
 
 from __future__ import annotations
@@ -142,6 +143,11 @@ def main() -> None:
     if not args.field and not args.slide:
         parser.error("give at least one --field or --slide")
 
+    named = [slide for slide, _, _ in args.field] + args.slide
+    repeated = sorted({slide for slide in named if named.count(slide) > 1})
+    if repeated:
+        parser.error(f"{', '.join(repeated)} named more than once: tiles and the manifest's fields are keyed by slide, "
+                     "so a second field of a slide would overwrite the first; export each field into its own --out")
     wanted = [(slide, (int(row), int(col)), args.size_um, False) for slide, row, col in args.field]
     wanted += [(slide, *tissue_square(args.slides, slide, args.tile_um), True) for slide in args.slide]
     rows, fields = [], {}
