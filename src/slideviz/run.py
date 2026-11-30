@@ -19,7 +19,10 @@ Writes into <out> only. A rerun into the same <out> skips the work already done.
 5. Results: results.tsv, one row per dose, animal and lobe (tissue, necrotic share, each stain's positive share), and
    results.png / results.pdf (necrotic share per dose and per lobe, each stain's positive share per dose).
 6. View: view/, every slide with its newest sidecar, the non-rigid fields and the maps as predictions/, for
-   slideviz-view --data <out>/view.
+   slideviz-view --data <out>/view. Its links are relative, so a computer that mounts the disk holding the run folder
+   and the slides (sshfs gpu1:/data) opens it as well.
+After every step, report.html in <out> (slideviz.report): the state of each step with tables and pictures; a report
+that cannot be written is logged and the run goes on.
 """
 
 from __future__ import annotations
@@ -66,6 +69,8 @@ MODEL = Path(os.environ.get("SLIDEVIZ_MODEL", "/data/slideviz/models/necrosis_ma
 NECROSIS_RECORD = "necrosis_slides.json"
 READOUT = REPO / "scripts" / "cyp2e1_readout.py"
 READOUT_RECORD = "cyp2e1_readout.json"
+# the HTML report after a step (slideviz.report) is stopped after this long
+REPORT_TIMEOUT_S = 1800
 # Okabe-Ito, readable with colour vision deficiency; markers tell lobes apart as well
 COLOURS = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"]
 MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
@@ -233,15 +238,36 @@ def main() -> None:
     if not TOKEN.fullmatch(args.substance):
         sys.exit(f"--substance '{args.substance}': lowercase letters, digits and hyphens only")
 
+    # the ml and registration projects run uv in their own venvs; this one's VIRTUAL_ENV only makes uv warn there
+    os.environ.pop("VIRTUAL_ENV", None)
     ok = slide_list(args, folder, out)
+    reported(out)
     if args.check:
-        logger.info("--check: stopped after the slide list")
+        logger.info("--check: stopped after the slide list; report %s", out / "report.html")
         return
     register(ok, out, args.jobs)
+    reported(out)
     necrosis(ok, out, args.model.resolve(), args.gpus, args.tile_jobs)
+    reported(out)
     readout(ok, out)
+    reported(out)
     results(ok, out)
+    reported(out)
     view(ok, out)
+    reported(out)
+    logger.info("report: %s", out / "report.html")
+
+
+def reported(out: Path) -> None:
+    """Rewrite the run's HTML report in a child process; a failure or timeout is logged and the run goes on."""
+    log_path = out / "report.log"
+    try:
+        code = run_quiet([sys.executable, "-m", "slideviz.report", str(out)], log_path, REPO, timeout=REPORT_TIMEOUT_S)
+    except subprocess.TimeoutExpired:
+        logger.warning("the HTML report took over %d s and was stopped; see %s", REPORT_TIMEOUT_S, log_path)
+        return
+    if code:
+        logger.warning("the HTML report could not be written (exit %d); see %s", code, log_path)
 
 
 def readout(ok: list[dict], out: Path) -> None:
@@ -344,12 +370,12 @@ def figure(rows: list[dict], out: Path) -> None:
 
 
 def relink(path: Path, target: Path) -> None:
-    """Point path at target, replacing an older link and never a file."""
+    """Point path at target by a relative link, replacing an older link and never a file."""
     if path.is_symlink():
         path.unlink()
     elif path.exists():
         raise SystemExit(f"{path} is a file, not a link; the view folder holds links and sidecar copies only")
-    path.symlink_to(target)
+    path.symlink_to(os.path.relpath(target, path.parent))
 
 
 def view(ok: list[dict], out: Path) -> None:
@@ -387,13 +413,14 @@ def gpu_devices(limit: int | None) -> list[int]:
     return list(range(count if limit is None else min(limit, count)))
 
 
-def run_quiet(command: list[str], log_path: Path, cwd: Path, env: dict | None = None) -> int:
-    """Run a command with its output into log_path only; its exit code."""
+def run_quiet(command: list[str], log_path: Path, cwd: Path, env: dict | None = None,
+              timeout: float | None = None) -> int:
+    """Run a command with its output into log_path only; its exit code (TimeoutExpired after timeout seconds)."""
     with log_path.open("a") as log_file:
         log_file.write(f"\n=== {datetime.now(UTC).isoformat(timespec='seconds')}  {' '.join(command)}\n")
         log_file.flush()
         return subprocess.run(command, cwd=cwd, stdout=log_file, stderr=subprocess.STDOUT, env=env,
-                              check=False).returncode
+                              check=False, timeout=timeout).returncode
 
 
 def necrosis_one(stem: str, out: Path, model: Path, slots: queue.Queue, env: dict) -> str:

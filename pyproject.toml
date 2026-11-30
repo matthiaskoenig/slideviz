@@ -41,6 +41,7 @@ dependencies = [
 slideviz-view = "slideviz.ui.view:main"
 slideviz-index = "slideviz.data.catalog:main"
 slideviz-run = "slideviz.run:main"
+slideviz-report = "slideviz.report:main"
 
 [project.urls]
 Repository = "https://github.com/matthiaskoenig/slideviz"
