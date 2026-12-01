@@ -7,6 +7,9 @@ from pathlib import Path
 
 import dask.array as da
 
+from slideviz.io.crop import SUFFIX as CROP_SUFFIX
+from slideviz.io.crop import read_info as read_crop_info
+from slideviz.io.crop import read_pyramid as read_crop_pyramid
 from slideviz.io.czi import SlideInfo, read_info, read_pyramid
 from slideviz.io.ndpi import read_info as read_ndpi_info
 from slideviz.io.ndpi import read_pyramid as read_ndpi_pyramid
@@ -24,6 +27,7 @@ BACKENDS = {
     ".ndpi": read_ndpi_pyramid,
     ".ome.tiff": read_ome_tiff_pyramid,
     ".scn": read_scn_pyramid,
+    CROP_SUFFIX: read_crop_pyramid,  # one box of another slide, e.g. a liver lobe
 }
 
 # Suffix to the function that reads its header only; the same keys as BACKENDS
@@ -33,6 +37,7 @@ INFO = {
     ".ndpi": read_ndpi_info,
     ".ome.tiff": read_ome_tiff_info,
     ".scn": read_scn_info,
+    CROP_SUFFIX: read_crop_info,
 }
 
 
