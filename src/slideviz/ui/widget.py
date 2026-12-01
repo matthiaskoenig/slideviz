@@ -86,8 +86,11 @@ TURN_STEP = 90  # degrees per press of a turn button
 # separates the parts of a layer name: animal, then what it shows
 NAME_SEPARATOR = " · "
 
-# what the necrosis map's layer is called
-NECROSIS_NAME = "necrosis"
+# what the necrosis map's layer is called, naming the model that drew it
+NECROSIS_NAME = "necrosis (transformer)"
+
+# what a DAB slide's stored gradient map is called after its stain
+READOUT_NAME = "readout"
 
 # stored gradient map of a DAB slide, from scripts/cyp2e1_readout.py
 READOUT_SUFFIX = "_readout.npz"
@@ -142,8 +145,8 @@ MESH_BLENDING = "translucent_no_depth"
 # pattern 6, the model's input, at the position, stored as a readout position); the run's record holds each slide's simulated share per layer
 SIMULATED_SUFFIX = "_simulated_necrosis.npz"
 SIMULATED_RECORDS = "simulated_necrosis*.json"
-SIMULATED_NAME = "simulated necrosis"
-PATTERN_NAME = "pattern-6 CYP2E1"
+SIMULATED_NAME = "necrosis (SPT simulation)"
+PATTERN_NAME = "CYP2E1 pattern 6 (SPT input)"
 SIMULATED_SCALE = 250
 SIMULATED_RGB = (230 / 255, 159 / 255, 0.0)  # Okabe-Ito orange, the simulation's colour in the SPT report
 # opacity follows the value: clear at 0, the layer's opacity at 1
@@ -158,7 +161,7 @@ SIMULATED_LOOK = {
 
 # scripts/zonation_layers.py output beside the predictions, per DAB slide: the CYP2E1 landscape and its lobule borders
 LOBULES_SUFFIX = "_lobules.npz"
-BORDERS_NAME = "lobule borders"
+BORDERS_NAME = "lobule borders (from CYP2E1)"
 BORDER_COLOURS = Colormap([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]], interpolation="zero", name="lobule borders")
 
 # Filter label to the column it restricts; a filter shows only when the listed slides hold a value for it
@@ -326,6 +329,8 @@ def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
         um = float(stored["um_per_px"])
         labels, kinds = json.loads(str(stored["labels"])), json.loads(str(stored["kinds"]))
         values = {key: stored[key] for key in labels}
+    # the lobule position joins the name only when the file holds more than one
+    several = len(set(labels.values())) > 1
     layers = []
     for key, value in values.items():
         if value.shape != shape:
@@ -333,12 +338,12 @@ def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
         # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
         place = {"scale": (um, um), "units": "um", "visible": False}
         if kinds[key] == "necrosis":
-            layers.append(Image(value, name=layer_name(animal, f"{SIMULATED_NAME}, {labels[key]}"), **place,
-                                **SIMULATED_LOOK))
+            what = f"{SIMULATED_NAME}, {labels[key]}" if several else SIMULATED_NAME
+            layers.append(Image(value, name=layer_name(animal, what), **place, **SIMULATED_LOOK))
         else:
-            layers.append(Image(gradient_steps(value), name=layer_name(animal, f"{PATTERN_NAME}, {labels[key]}"),
-                                **place, colormap=STEP_COLOURS, opacity=STEP_OPACITY, contrast_limits=(0, STEPS),
-                                interpolation2d="nearest"))
+            what = f"{PATTERN_NAME}, {labels[key]}" if several else PATTERN_NAME
+            layers.append(Image(gradient_steps(value), name=layer_name(animal, what), **place, colormap=STEP_COLOURS,
+                                opacity=STEP_OPACITY, contrast_limits=(0, STEPS), interpolation2d="nearest"))
     return layers
 
 
@@ -907,7 +912,7 @@ class SlideList(QWidget):
             self.viewer.add_image(
                 steps,
                 name=layer_name(animal_name(row["serial_block"], row["substance"]),
-                                stain_name(row["stain"])),
+                                f"{stain_name(row['stain'])} {READOUT_NAME}"),
                 # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
                 scale=(pixel_um, pixel_um),
                 units="um",
