@@ -55,7 +55,7 @@ def read_info(path: Path, scene: int = 0) -> SlideInfo:
         )
 
 
-def _chunks(shape: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
+def tile_chunks(shape: tuple[int, ...]) -> tuple[tuple[int, ...], ...]:
     """Square tiles across one level, with the remainder as a smaller edge tile."""
 
     def along(length: int) -> tuple[int, ...]:
@@ -106,22 +106,32 @@ def _fill_halvings(levels: list[da.Array]) -> list[da.Array]:
     return filled
 
 
+def series_arrays(series: tifffile.TiffPageSeries) -> list[zarr.Array]:
+    """The series' stored levels as zarr arrays, still readable after the file handle closes."""
+    # the store decodes strips on demand and outlives the handle it was made from
+    store = zarr.open(series.aszarr(), mode="r")
+    return [store[str(i)] for i in range(len(series.levels))] if len(series.levels) > 1 else [store]
+
+
+def series_levels(series: tifffile.TiffPageSeries) -> list[da.Array]:
+    """The series' stored levels as dask arrays, one task per TILE x TILE block of native JPEG tiles."""
+    shapes = [lv.shape for lv in series.levels]
+    return [
+        da.map_blocks(_tile, level=array, dtype=np.uint8, chunks=tile_chunks(shape))
+        for array, shape in zip(series_arrays(series), shapes, strict=True)
+    ]
+
+
 def read_pyramid(path: Path, scene: int = 0) -> tuple[SlideInfo, list[da.Array]]:
     """Return (info, zoom levels) for one scene, with level 0 at full resolution."""
     info = read_info(path, scene)
-
     with tifffile.TiffFile(path) as slide:
-        series = image_series(slide)[scene]
-        shapes = [lv.shape for lv in series.levels]
-        # the store decodes strips on demand and outlives the handle it was made from
-        store = zarr.open(series.aszarr(), mode="r")
+        levels = series_levels(image_series(slide)[scene])
+    return info, complete_pyramid(levels)
 
-    # one dask task per TILE x TILE block, each spanning many native NDPI JPEG tiles
-    arrays = [store[str(i)] for i in range(len(shapes))] if len(shapes) > 1 else [store]
-    levels = [
-        da.map_blocks(_tile, level=array, dtype=np.uint8, chunks=_chunks(shape))
-        for array, shape in zip(arrays, shapes, strict=True)
-    ]
+
+def complete_pyramid(levels: list[da.Array]) -> list[da.Array]:
+    """The stored levels with skipped halvings put in and coarser levels added until one fits a tile."""
     # some scans store levels in steps of 4 (0.23, 0.91, 3.64 um/px)
     levels = _fill_halvings(levels)
 
@@ -134,4 +144,4 @@ def read_pyramid(path: Path, scene: int = 0) -> tuple[SlideInfo, list[da.Array]]
         levels.append(
             da.from_delayed(dask.delayed(_decimated)(coarsest, step), shape, np.uint8)
         )
-    return info, levels
+    return levels

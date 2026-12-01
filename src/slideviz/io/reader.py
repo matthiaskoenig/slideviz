@@ -14,6 +14,8 @@ from slideviz.io.ome_tiff import read_info as read_ome_tiff_info
 from slideviz.io.ome_tiff import read_pyramid as read_ome_tiff_pyramid
 from slideviz.io.ome_zarr import read_info as read_zarr_info
 from slideviz.io.ome_zarr import read_pyramid as read_zarr_pyramid
+from slideviz.io.scn import read_info as read_scn_info
+from slideviz.io.scn import read_pyramid as read_scn_pyramid
 
 # Suffix to the function that reads it; one entry per supported format
 BACKENDS = {
@@ -21,6 +23,7 @@ BACKENDS = {
     ".zarr": read_zarr_pyramid,
     ".ndpi": read_ndpi_pyramid,
     ".ome.tiff": read_ome_tiff_pyramid,
+    ".scn": read_scn_pyramid,
 }
 
 # Suffix to the function that reads its header only; the same keys as BACKENDS
@@ -29,6 +32,7 @@ INFO = {
     ".zarr": read_zarr_info,
     ".ndpi": read_ndpi_info,
     ".ome.tiff": read_ome_tiff_info,
+    ".scn": read_scn_info,
 }
 
 
