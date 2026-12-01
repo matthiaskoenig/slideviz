@@ -50,7 +50,7 @@ def place(block: str, slides: Path, out: Path) -> None:
     he_image, he_um, he_factor = view(slides, he)
     cyp_image, cyp_um, cyp_factor = view(slides, cyp)
     registration = Registration(**read_sidecar(slides, cyp)["registration"])
-    affine = napari_affine(registration, he_um)
+    affine = napari_affine(registration, he_um, cyp_um)
 
     path = out / f"{block}.json"
     stored = json.loads(path.read_text()) if path.exists() else {"he": [], "cyp2e1": []}

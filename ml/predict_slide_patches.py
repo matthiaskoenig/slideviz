@@ -18,6 +18,13 @@ scores of the tiles covering it. A training slide is scored by the head fitted w
 training (another animal or species) by the mean of every head's score, against the mean of their cutoffs. The
 descriptions (about 90 GB a slide) are discarded after scoring. Each head used must first reproduce its stored
 training scores bit for bit. Tiles must match the training tiles in pixel size and edge in um within TILE_TOLERANCE.
+
+The same pass keeps the encoder's attention: in its last block, the summary token's (CLS) attention to each patch,
+averaged over the heads and multiplied by the number of patches (1 = an even spread over the tile). A hook recomputes
+only that row of the attention weights from the block's input, so the forward pass and the patch descriptions stay
+as they are. Each pixel's attention is the mean over the tiles covering it, as for the scores; it is stored as the
+mean over patch-sized blocks, log2 as uint8 codes, in <slide>_attention.npz beside the map, for the viewer. The
+necrosis head never sees these weights.
 """
 
 from __future__ import annotations
@@ -51,6 +58,8 @@ from train_patch_head import CHUNK, patch_score  # check_head scores by this chu
 
 TILE_TOLERANCE = 0.05  # relative; rat level 1 is 0.4546 um/px, the mouse training tiles' 0.4421
 QUEUE = 2  # batches copied off the GPU and waiting for the scoring thread
+ATTENTION_SUFFIX = "_attention.npz"
+ATTENTION_LOG2 = (-4.0, 4.0)  # log2 attention spanned by the uint8 codes 1 to 255; code 0: no tile covers the block
 
 
 def score(patches: np.ndarray, part: np.ndarray, heads: np.lib.npyio.NpzFile, k: int) -> np.ndarray:
@@ -105,7 +114,8 @@ def load_heads(heads_dir: Path) -> tuple[np.lib.npyio.NpzFile, dict, list[str], 
 def unlike_training(geometry: dict, trained: dict) -> str | None:
     """How the tiles' pixel size or edge differs from the training tiles' beyond TILE_TOLERANCE, or None."""
     edge = geometry["size_px"] * geometry["um_per_px"]
-    for name, value, train in (("pixel size", geometry["um_per_px"], trained["um_per_px"]),
+    written_um = geometry.get("written_um_per_px", geometry["um_per_px"])  # tiles shrunk from a finer level
+    for name, value, train in (("pixel size", written_um, trained["um_per_px"]),
                                ("tile edge", edge, trained["tile_um"])):
         if abs(value / train - 1) > TILE_TOLERANCE:
             return f"{name} {value:.4f} um is {value / train - 1:+.1%} off the training tiles' {train:.4f} um"
@@ -134,6 +144,32 @@ def mean_map(total: np.ndarray, count: np.ndarray) -> np.ndarray:
 def pixel_patch(size_px: int, grid: int) -> np.ndarray:
     """The patch row (or column) each tile pixel's centre falls in, with patch edges at r * size_px / grid."""
     return ((np.arange(size_px) + 0.5) * grid / size_px).astype(int)
+
+
+def summary_attention(module: torch.nn.Module, x: torch.Tensor, prefix: int) -> torch.Tensor:
+    """The summary token's attention to each patch in a timm attention block, mean over heads; 1 = an even spread."""
+    batch, tokens, _ = x.shape
+    qkv = module.qkv(x).reshape(batch, tokens, 3, module.num_heads, module.head_dim).permute(2, 0, 3, 1, 4)
+    q, k = module.q_norm(qkv[0]), module.k_norm(qkv[1])
+    # the block's explicit path: softmax(q * scale @ k^T), here for the summary token's row only
+    weights = ((q[:, :, :1] * module.scale) @ k.transpose(-2, -1)).softmax(dim=-1)
+    return weights[:, :, 0, prefix:].float().mean(dim=1) * (tokens - prefix)
+
+
+def attention_codes(mean: np.ndarray, factor: int) -> np.ndarray:
+    """A level map averaged over factor x factor blocks from its first pixel, as uint8 log2 codes; 0 where no tile covers a block."""
+    rows, cols = -(-mean.shape[0] // factor), -(-mean.shape[1] // factor)
+    padded = np.full((rows * factor, cols * factor), np.nan, np.float32)
+    padded[:mean.shape[0], :mean.shape[1]] = mean
+    blocks = padded.reshape(rows, factor, cols, factor)
+    seen = np.isfinite(blocks)
+    covered = seen.sum(axis=(1, 3))
+    total = np.where(seen, blocks, 0.0).sum(axis=(1, 3), dtype=np.float64)
+    low, high = ATTENTION_LOG2
+    with np.errstate(divide="ignore", invalid="ignore"):
+        log2 = np.log2(total / covered)
+    codes = np.clip(np.round((log2 - low) / (high - low) * 254) + 1, 1, 255)
+    return np.where(covered > 0, codes, 0).astype(np.uint8)
 
 def main() -> None:
     """Check the slide's head, embed and score every tile, average onto the slide, and write the map."""
@@ -175,8 +211,10 @@ def main() -> None:
     if unlike:
         raise SystemExit(f"tiles are not cut like the training tiles: {unlike}")
     out = args.out / f"{slide}_patch_slide.npz"
-    if out.exists():
-        raise SystemExit(f"{out} exists; give a new --out")
+    attention_out = args.out / f"{slide}{ATTENTION_SUFFIX}"
+    for path in (out, attention_out):
+        if path.exists():
+            raise SystemExit(f"{path} exists; give a new --out")
 
     animal = None if folder else training_animal(train_meta, slide)
     chosen = [names.index(animal)] if animal is not None else list(range(len(names)))
@@ -220,14 +258,20 @@ def main() -> None:
 
     top, left, shape, size = map_frame(rows)
     total, count = np.zeros(shape, np.float64), np.zeros(shape, np.uint16)
+    attention_total = np.zeros(shape, np.float64)
     expand = pixel_patch(size, grid[0])
+    kept: dict[str, torch.Tensor] = {}
+    hook = encoder.blocks[-1].attn.register_forward_hook(
+        lambda module, inputs, _output: kept.__setitem__("attention", summary_attention(module, inputs[0], prefix)))
 
-    def add_batch(ready: torch.cuda.Event, patches: torch.Tensor, index: torch.Tensor) -> None:
-        """Score one batch once its copy has arrived and add its tiles onto the map, in manifest order."""
+    def add_batch(ready: torch.cuda.Event, patches: torch.Tensor, attention: torch.Tensor, index: torch.Tensor) -> None:
+        """Score one batch once its copy has arrived and add its tiles onto the map and the attention, in manifest order."""
         ready.synchronize()
-        for i, patch_scores in zip(index.tolist(), slide_scores(patches.numpy(), heads, chosen), strict=True):
+        scored = slide_scores(patches.numpy(), heads, chosen)
+        for i, patch_scores, tile_attention in zip(index.tolist(), scored, attention.numpy(), strict=True):
             y, x = rows[i]["y"] - top, rows[i]["x"] - left
             total[y:y + size, x:x + size] += patch_scores[np.ix_(expand, expand)]
+            attention_total[y:y + size, x:x + size] += tile_attention[np.ix_(expand, expand)]
             count[y:y + size, x:x + size] += 1
 
     start, done, pending = time.time(), 0, deque()
@@ -239,16 +283,18 @@ def main() -> None:
             # float32 and copied into pinned memory without waiting for the GPU
             patches = (tokens[:, prefix:].reshape(len(batch), *grid, dim).to(PATCH_DTYPE).float()
                        .to("cpu", non_blocking=True))
+            attention = kept.pop("attention").reshape(len(batch), *grid).to("cpu", non_blocking=True)
             ready = torch.cuda.Event()
             ready.record(torch.cuda.current_stream(args.device))
             if len(pending) == QUEUE:
                 pending.popleft().result()
-            pending.append(scorer.submit(add_batch, ready, patches, index))
+            pending.append(scorer.submit(add_batch, ready, patches, attention, index))
             done += len(batch)
             if done % (args.batch * 40) < args.batch or done == len(rows):
                 print(f"  {done:>8,}/{len(rows):,}  {done / (time.time() - start):.0f} tiles/s", flush=True)
         for job in pending:
             job.result()
+    hook.remove()
 
     seen = count > 0
     mean = mean_map(total, count)
@@ -279,8 +325,26 @@ def main() -> None:
     }
     args.out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out, mean=mean, count=count.astype(np.uint8), meta=json.dumps(meta))
+
+    # attention per patch-sized block; block (i, j) covers level pixels top + factor * i onward, centred at
+    # factor * i + (factor - 1) / 2, and level pixel p is centred at p * um_per_px in the slide's level-0 frame
+    factor = max(1, round(size / grid[0]))
+    um = geometry["um_per_px"]
+    codes = attention_codes(mean_map(attention_total, count), factor)
+    attention_meta = {
+        "written": meta["written"], "code": meta["code"], "slide": slide,
+        "what": "last-block attention of the summary token to each patch, mean over heads, times the number of "
+                "patches (1 = even); per level pixel the mean over the tiles covering it; stored as the mean over "
+                "factor x factor level pixels, log2 as uint8 codes 1 to 255 over log2_range, 0 where no tile covers",
+        "block": len(encoder.blocks) - 1, "factor": factor, "level": meta["level"], "level_um_per_px": um,
+        "origin_level_rc": meta["origin_level_rc"], "stain": stain, "n_tiles": len(rows),
+        "necrosis_map": out.name,
+    }
+    np.savez_compressed(attention_out, code=codes, um_per_px=np.float64(um * factor),
+                        offset_um=np.array([um * (top + (factor - 1) / 2), um * (left + (factor - 1) / 2)]),
+                        log2_range=np.array(ATTENTION_LOG2), reference=slide, meta=json.dumps(attention_meta))
     print(f"=== {slide}: {meta['called_share_of_covered']:.1%} of covered pixels called, "
-          f"{meta['seconds']:.0f} s, written to {out} ===")
+          f"{meta['seconds']:.0f} s, written to {out}; attention to {attention_out.name} ===")
 
 
 if __name__ == "__main__":

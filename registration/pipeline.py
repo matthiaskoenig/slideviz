@@ -52,25 +52,27 @@ SLIDEVIZ_PYTHON = [sys.executable]  # the slideviz venv this pipeline runs in
 # this folder's venv; --no-sync: main() syncs it once before the blocks run in parallel
 REGISTRATION_PYTHON = ["uv", "run", "--no-sync", "python"]
 REFERENCE_STAIN = "he"
-SCALE_TOLERANCE = 0.10  # true section scales lie between 0.96 and 1.01
+SCALE_TOLERANCE = 0.10  # true section scales lie between 0.96 and 1.01 of the pixel-size ratio
 SHEAR_TOLERANCE = 1.05  # a similarity transform is isotropic
 NONRIGID_INPUT = "haematoxylin"
 RIGID_METHOD = (f"outline rigid (slideviz): rotation sweep of the tissue outlines at "
                 f"{POSE_EDGE_PX} px, gradient correlation refine at "
-                f"{' then '.join(str(e) for e in REFINE_EDGES_PX)} px, scale held at 1")
+                f"{' then '.join(str(e) for e in REFINE_EDGES_PX)} px, both slides at one pixel size in um, "
+                f"scale held at 1 in um")
 ANCHOR_METHOD = ("whole outline failed the check, so posed on its best-fitting piece (piece Dice "
                  "{:.4f}) and refined on the whole slide; the pair rests on serial_block alone")
 
 
-def check_geometry(matrix) -> str | None:
-    """Why this transform is implausible for two sections off one block, or None."""
+def check_geometry(matrix, expected_scale: float = 1.0) -> str | None:
+    """Why this transform is implausible for two sections off one block, or None; `expected_scale` is the pixel-size ratio."""
     linear = np.asarray(matrix, float)[:2, :2]
     determinant = float(np.linalg.det(linear))
     if determinant < 0:
         return f"reflection (det {determinant:+.3f}), so a section may be mounted face down"
     scale = float(np.sqrt(abs(determinant)))
-    if abs(scale - 1.0) > SCALE_TOLERANCE:
-        return f"scale {scale:.3f} is not within {SCALE_TOLERANCE:.0%} of 1.0"
+    if abs(scale / expected_scale - 1.0) > SCALE_TOLERANCE:
+        return (f"scale {scale:.3f} is not within {SCALE_TOLERANCE:.0%} of {expected_scale:.3f}, "
+                f"the ratio of the two pixel sizes")
     larger, smaller = np.linalg.svd(linear, compute_uv=False)
     if smaller > 0 and larger / smaller > SHEAR_TOLERANCE:
         return f"anisotropic by {larger / smaller:.3f}, so the fit is stretched"
@@ -189,10 +191,11 @@ def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code
     if list(registrations) != [slide]:
         raise RuntimeError(f"expected {slide} only, got {list(registrations)}")
     registration = registrations[slide]
-    implausible = check_geometry(registration.matrix)
+    entry = json.loads((out / "transforms.json").read_text())["slides"][slide]
+    expected = float(entry.get("expected_scale", 1.0))
+    implausible = check_geometry(registration.matrix, expected)
     if implausible:
         raise RuntimeError(f"rigid: {implausible}")
-    entry = json.loads((out / "transforms.json").read_text())["slides"][slide]
     anchor = {}
     if "anchor_dice" in entry:
         anchor = {"anchor_dice": round(entry["anchor_dice"], 4)}
@@ -205,6 +208,7 @@ def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code
     return {
         "angle_deg": round(float(np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0]))), 3),
         "scale": round(float(np.sqrt(abs(np.linalg.det(matrix[:2, :2])))), 4),
+        "expected_scale": round(expected, 4),
         "outline_dice": round(registration.outline_dice, 4),
         **anchor,
         "correlation": round(correlation, 4),

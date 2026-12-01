@@ -159,6 +159,13 @@ SIMULATED_LOOK = {
     "interpolation2d": "nearest",
 }
 
+# ml/predict_slide_patches.py output beside the predictions, per H&E slide: where the frozen encoder's summary token
+# looks, per patch-sized block, log2 as uint8 codes (0: no tile); shown from ATTENTION_SHOWN_LOG2[0] to [1]
+ATTENTION_SUFFIX = "_attention.npz"
+ATTENTION_NAME = "attention (transformer)"
+ATTENTION_SHOWN_LOG2 = (-2.0, 2.0)  # a quarter to four times an even spread over the tile
+ATTENTION_OPACITY = 0.8
+
 # scripts/zonation_layers.py output beside the predictions, per DAB slide: the CYP2E1 landscape and its lobule borders
 LOBULES_SUFFIX = "_lobules.npz"
 BORDERS_NAME = "lobule borders (from CYP2E1)"
@@ -310,6 +317,31 @@ def lobule_borders(path: Path, animal: str, sha256: str | None) -> Image:
     return Image(border, name=layer_name(animal, BORDERS_NAME), colormap=BORDER_COLOURS, contrast_limits=(0, 1),
                  scale=(um, um), translate=(offset, offset), units="um", interpolation2d="nearest",
                  blending=MESH_BLENDING)
+
+
+def attention_layer(path: Path, animal: str, reference: str) -> Image:
+    """The stored attention of one H&E slide as a hidden layer on its grid, magma over ATTENTION_SHOWN_LOG2, clear where no tile was."""
+    import numpy as np
+    from matplotlib import colormaps
+
+    with np.load(path) as stored:
+        if str(stored["reference"]) != reference:
+            raise ValueError(f"drawn on {stored['reference']}, not on {reference}")
+        codes = stored["code"]
+        um = float(stored["um_per_px"])
+        offset = tuple(float(v) for v in stored["offset_um"])
+        low, high = (float(v) for v in stored["log2_range"])
+    # code c (1 to 255) is log2 attention low + (c - 1) * (high - low) / 254; each code gets its magma colour
+    log2 = low + (np.arange(256) - 1) * (high - low) / 254
+    shown_low, shown_high = ATTENTION_SHOWN_LOG2
+    colours = colormaps["magma"](np.clip((log2 - shown_low) / (shown_high - shown_low), 0, 1))
+    colours[0] = (0.0, 0.0, 0.0, 0.0)
+    colormap = Colormap(colours, controls=np.linspace(0, 1, 257)[:-1].tolist() + [1.0], interpolation="zero",
+                        name=ATTENTION_NAME)
+    # block (i, j) is centred at offset + (i, j) * um in the H&E frame
+    return Image(codes, name=layer_name(animal, ATTENTION_NAME), colormap=colormap, contrast_limits=(0, 256),
+                 scale=(um, um), translate=offset, units="um", interpolation2d="nearest", opacity=ATTENTION_OPACITY,
+                 blending="translucent_no_depth", visible=False)
 
 
 def sidecar_folder(row) -> Path:
@@ -743,7 +775,7 @@ class SlideList(QWidget):
             self._reference_shapes = [level.shape[:2] for level in levels]
         affine = None
         if registration is not None:
-            affine = napari_affine(registration, reference_um or info.pixel_size_um)
+            affine = napari_affine(registration, reference_um or info.pixel_size_um, info.pixel_size_um)
         field = None
         if registration is not None and reference_um and self._reference_shapes:
             field = load_field(sidecar_folder(row), registration)
@@ -941,6 +973,23 @@ class SlideList(QWidget):
             for layer in layers:
                 self.viewer.add_layer(layer)
 
+    def _load_attention(self, slides: list) -> None:
+        """Add each H&E slide's stored attention, hidden, on that slide's grid."""
+        directory = settings.predictions_dir(Path(slides[0]["directory"]))
+        if directory is None or not directory.is_dir():
+            return
+        for row in slides:
+            path = directory / f"{slide_stem(row)}{ATTENTION_SUFFIX}"
+            if row["stain"] != REFERENCE_STAIN or not path.exists():
+                continue
+            try:
+                layer = attention_layer(path, animal_name(row["serial_block"], row["substance"]), slide_stem(row))
+            except (OSError, ValueError, KeyError) as exc:
+                log.exception("could not load attention %s", path)
+                self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
+                continue
+            self.viewer.add_layer(layer)
+
     def _load_lobules(self, slides: list) -> None:
         """Add the stored lobule borders of each DAB slide, hidden, on its H&E partner's grid."""
         directory = settings.predictions_dir(Path(slides[0]["directory"]))
@@ -1043,6 +1092,7 @@ class SlideList(QWidget):
             self._load_lobules(slides)
             self._load_simulated(slides)
             self._load_meshes(animal, directory)
+            self._load_attention(slides)
             self._load_necrosis(animal, state["he"])
             log.info("opened %s", block_title(slides[0]))
             if state["unaligned"]:

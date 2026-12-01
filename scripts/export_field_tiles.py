@@ -11,7 +11,9 @@ the image file and gives the slide's block, animal, species and dose (none for r
 its centre in level-0 px (row, col); --slide takes a whole slide, as the square around its tissue and a tile
 beyond each side. Tiles are cut as for training (same size, level and tissue rule; --tile-um and
 --target-um-per-px as given to export_tiles.py), every --stride-um. One field per slide and run: tiles are named
-by slide, row and column; a slide named twice is refused.
+by slide, row and column; a slide named twice is refused. With --tile-um-per-px (the training tiles' pixel size),
+a slide whose level lies more than TILE_TOLERANCE off it (a scanner with another pixel size) has its tiles cut from
+the finest level at or below that pixel size and shrunk to it; their positions stay on the chosen level.
 """
 
 from __future__ import annotations
@@ -37,6 +39,7 @@ from slideviz.io.reader import open_slide
 
 SIZE_UM = 1000.0
 STRIDE_UM = 15.0  # below one hepatocyte, so the outline is placed finer than a cell
+TILE_TOLERANCE = 0.05  # relative, as in ml/predict_slide_patches.py
 
 
 def he_slide(slides: Path, slide: str) -> tuple[Path, dict]:
@@ -62,13 +65,20 @@ def tissue_square(slides: Path, slide: str, tile_um: float) -> tuple[tuple[int, 
 
 def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: float, stride_um: float,
                  out: Path, tile_um: float = TILE_UM, target_um_per_px: float = TARGET_UM_PER_PX,
-                 ) -> tuple[list[dict], dict]:
+                 tile_um_per_px: float | None = None) -> tuple[list[dict], dict]:
     """Write one field's overlapping tiles; return their manifest rows and the field's geometry."""
     path, sidecar = he_slide(slides, slide)
     info, levels = open_slide(path)
     level = pick_level_um([level.shape for level in levels], info.pixel_size_um, target_um_per_px)
     to_level = levels[0].shape[1] / levels[level].shape[1]
     um_per_px = info.pixel_size_um * to_level
+    # another scanner's pixel size: cut from the finest level at or below the training pixel size, then shrink
+    source, factor, written_px = level, 1.0, None
+    if tile_um_per_px is not None and abs(um_per_px / tile_um_per_px - 1) > TILE_TOLERANCE:
+        sizes = [info.pixel_size_um * levels[0].shape[1] / lv.shape[1] for lv in levels]
+        source = max((i for i, s in enumerate(sizes) if s <= tile_um_per_px), default=0)
+        factor = levels[source].shape[1] / levels[level].shape[1]
+        written_px = round(tile_um / tile_um_per_px)
     size_px = round(tile_um / um_per_px)
     stride_px = max(1, round(stride_um / um_per_px))
     height, width = levels[level].shape[:2]
@@ -84,7 +94,17 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
     # one read for the field and its tile-wide border, cut into tiles in memory
     top, left = max(int(ys[0]), 0), max(int(xs[0]), 0)
     bottom, right = min(int(ys[-1]) + size_px, height), min(int(xs[-1]) + size_px, width)
-    region = np.asarray(levels[level][top:bottom, left:right])
+    region = np.asarray(levels[source][round(top * factor):round(bottom * factor),
+                                       round(left * factor):round(right * factor)])
+
+    def cut(y: int, x: int) -> np.ndarray:
+        """One tile's pixels from the region, shrunk to written_px when cut from a finer level."""
+        r0, c0 = round((y - top) * factor), round((x - left) * factor)
+        side = round(size_px * factor)
+        pixels = region[r0:r0 + side, c0:c0 + side]
+        if written_px is None:
+            return pixels
+        return np.asarray(Image.fromarray(pixels).resize((written_px, written_px), Image.LANCZOS))
 
     (out / "tiles" / slide).mkdir(parents=True, exist_ok=True)
     rows = []
@@ -97,8 +117,7 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
             if tissue < MIN_TISSUE:
                 continue
             name = f"{slide}/{slide}_f{i:0{digits}d}_{j:0{digits}d}.png"
-            Image.fromarray(region[y - top:y - top + size_px, x - left:x - left + size_px]).save(
-                out / "tiles" / name)
+            Image.fromarray(cut(int(y), int(x))).save(out / "tiles" / name)
             rows.append({
                 "tile": name, "slide": slide, "block": sidecar["serial_block"], "animal": sidecar["animal_id"],
                 "species": sidecar["species"], "dose_mg": sidecar.get("dose_mg_per_kg"), "row": i, "col": j, "y": int(y), "x": int(x), "level": level,
@@ -120,6 +139,10 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
         # level pixel of the first tile centre, row and column
         "first_centre": [float(ys[0] + size_px / 2), float(xs[0] + size_px / 2)],
         "n_tiles": len(rows),
+        # the tile images as written: cut from `source_level`, `written_px` across at `written_um_per_px`
+        "source_level": source,
+        "written_px": written_px or size_px,
+        "written_um_per_px": tile_um / written_px if written_px else um_per_px,
     }
     print(f"{slide}: {len(rows):,} of {count * count:,} positions hold tissue, "
           f"stride {geometry['stride_um']:.1f} um", flush=True)
@@ -139,6 +162,8 @@ def main() -> None:
     parser.add_argument("--stride-um", type=float, default=STRIDE_UM)
     parser.add_argument("--tile-um", type=float, default=TILE_UM, help="as given to export_tiles.py")
     parser.add_argument("--target-um-per-px", type=float, default=TARGET_UM_PER_PX, help="as given to export_tiles.py")
+    parser.add_argument("--tile-um-per-px", type=float,
+                        help="the training tiles' pixel size; levels further off are cut finer and shrunk to it")
     args = parser.parse_args()
     if not args.field and not args.slide:
         parser.error("give at least one --field or --slide")
@@ -153,7 +178,7 @@ def main() -> None:
     rows, fields = [], {}
     for slide, centre, size_um, whole in wanted:
         found, geometry = export_field(args.slides, slide, centre, size_um, args.stride_um, args.out,
-                                       args.tile_um, args.target_um_per_px)
+                                       args.tile_um, args.target_um_per_px, args.tile_um_per_px)
         rows += found
         fields[slide] = {**geometry, "whole_slide": whole}
 

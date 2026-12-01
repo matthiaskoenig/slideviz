@@ -11,16 +11,17 @@ Writes into <out> only. A rerun into the same <out> skips the work already done.
    DeepFlow non-rigid) into registration/, its log in registration.log. Blocks with a record are not run again.
 3. Necrosis map on every H&E: tiles (scripts/export_field_tiles.py, CPU, several slides at once), the map on the next
    free GPU (ml/predict_slide_patches.py with the --model folder, colour matched onto its stain reference, the encoder
-   from its hf/ cache with downloads off), the tiles removed; then the calls and areas (scripts/necrosis_slides.py)
-   once every H&E has a map. necrosis/maps/, necrosis/calls/ (necrosis_slides.json), a log per slide in
-   necrosis/logs/. Finished maps and calls are kept on a rerun.
+   from its hf/ cache with downloads off; the same pass writes the encoder's attention), the tiles removed; then the
+   calls and areas (scripts/necrosis_slides.py) once every H&E has a map. necrosis/maps/ (maps and attention),
+   necrosis/calls/ (necrosis_slides.json), a log per slide in necrosis/logs/. Finished maps and calls are kept on a
+   rerun.
 4. Readout: the relative DAB readout of every registered stained slide, split by the necrosis map
    (scripts/cyp2e1_readout.py) into readout/, its log in readout.log; kept on a rerun once its record exists.
 5. Results: results.tsv, one row per dose, animal and lobe (tissue, necrotic share, each stain's positive share), and
    results.png / results.pdf (necrotic share per dose and per lobe, each stain's positive share per dose).
-6. View: view/, every slide with its newest sidecar, the non-rigid fields and the maps as predictions/, for
-   slideviz-view --data <out>/view. Its links are relative, so a computer that mounts the disk holding the run folder
-   and the slides (sshfs gpu1:/data) opens it as well.
+6. View: view/, every slide with its newest sidecar, the non-rigid fields and the maps (with the attention) as
+   predictions/, for slideviz-view --data <out>/view. Its links are relative, so a computer that mounts the disk
+   holding the run folder and the slides (sshfs gpu1:/data) opens it as well.
 After every step, report.html in <out> (slideviz.report): the state of each step with tables and pictures; a report
 that cannot be written is logged and the run goes on.
 """
@@ -391,6 +392,7 @@ def view(ok: list[dict], out: Path) -> None:
         relink(folder / "transforms", registered / "transforms")
     shown = [*sorted((out / "necrosis" / "calls").glob("*_necrosis.npz")),
              *sorted((out / "necrosis" / "calls").glob(NECROSIS_RECORD)),
+             *sorted((out / "necrosis" / "maps").glob("*_attention.npz")),
              *sorted((out / "readout").glob("*_readout.npz")), *sorted((out / "readout").glob(READOUT_RECORD))]
     for path in shown:
         relink(folder / "predictions" / path.name, path)
@@ -433,7 +435,10 @@ def necrosis_one(stem: str, out: Path, model: Path, slots: queue.Queue, env: dic
     start = time.time()
     if not (tiles / "manifest.json").exists():
         shutil.rmtree(tiles, ignore_errors=True)
-        command = [sys.executable, str(TILES), "--slides", str(out / "slides"), "--out", str(tiles), "--slide", stem]
+        # the training tiles' pixel size, so a slide from another scanner is cut to it
+        trained_um = json.loads((model / "model.json").read_text())["tile"]["um_per_px"]
+        command = [sys.executable, str(TILES), "--slides", str(out / "slides"), "--out", str(tiles), "--slide", stem,
+                   "--tile-um-per-px", str(trained_um)]
         code = run_quiet(command, logs / f"tiles_{stem}.log", REPO)
         if code:
             return f"{stem}: tiles FAILED (exit {code}), see {logs / f'tiles_{stem}.log'}"

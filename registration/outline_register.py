@@ -2,7 +2,9 @@
 
 A rotation sweep over the tissue outlines fixes the pose to within a degree,
 ~100 um at the slide edge; maximising gradient correlation refines it from there.
-Scale is held at 1.0, the size two sections off one block share.
+Both slides are read at one shared pixel size in um, so scale is held at 1.0 in um, the
+size two sections off one block share, also across scanners with different pixel sizes;
+the stored full-resolution matrix then carries the ratio of the two pixel sizes.
 
 A pair whose whole outline fails the outline check starts from one piece instead: the
 largest moving piece that a reference piece fits at the check's Dice, upright beating
@@ -97,10 +99,20 @@ def read_level(path: Path, downsample: float) -> np.ndarray:
     return read_rgb(path, downsample).mean(axis=-1)
 
 
-def shared_downsample(paths, edge_px: int) -> float:
-    """One shrink factor for every slide in a pair, from the largest of them."""
-    longest = max(max(full_size(p)) for p in paths)
-    return max(1.0, longest / edge_px)
+def pixel_um(path: Path) -> float:
+    """The slide's full-resolution pixel size in um."""
+    return open_cached(path)[0].pixel_size_um
+
+
+def shared_um(paths, edge_px: int) -> float:
+    """One pixel size in um for every slide in a pair: the largest slide's longest side over `edge_px`, never finer than a slide's own pixels."""
+    longest_um = max(max(full_size(p)) * pixel_um(p) for p in paths)
+    return max(max(pixel_um(p) for p in paths), longest_um / edge_px)
+
+
+def read_at_um(path: Path, um: float) -> np.ndarray:
+    """A greyscale view of a slide at `um` per pixel."""
+    return read_level(path, um / pixel_um(path))
 
 
 def on_canvas(image: np.ndarray, shape) -> np.ndarray:
@@ -279,10 +291,10 @@ def main() -> None:
     for moving_path in moving_slides:
         print(f"\n=== {moving_path.name} ===")
 
-        # one shrink factor for both, so the pose means the same in each
-        pose_ds = shared_downsample([reference, moving_path], POSE_EDGE_PX)
-        fixed_pose = read_level(reference, pose_ds)
-        moving_pose = read_level(moving_path, pose_ds)
+        # one pixel size in um for both, so the pose means the same in each
+        pose_um = shared_um([reference, moving_path], POSE_EDGE_PX)
+        fixed_pose = read_at_um(reference, pose_um)
+        moving_pose = read_at_um(moving_path, pose_um)
         fixed_mask = tissue_mask(fixed_pose)
         moving_mask = tissue_mask(moving_pose)
 
@@ -297,29 +309,28 @@ def main() -> None:
             if anchor is None:
                 sys.exit("  the pair fails outline QC and no piece fits; not registering it")
             fixed_piece, moving_piece, angle, sweep_dice, matrix = anchor
-            pixel_um = open_cached(moving_path)[0].pixel_size_um * pose_ds
-            print(f"  anchored on a {moving_piece.sum() * pixel_um**2 / 1e6:.1f} mm2 piece: "
+            print(f"  anchored on a {moving_piece.sum() * pose_um**2 / 1e6:.1f} mm2 piece: "
                   f"angle {angle:.2f} deg, piece dice {sweep_dice:.4f}")
 
         # coarse to fine, each level improving on the one before
         for edge_px in REFINE_EDGES_PX:
-            level_ds = shared_downsample([reference, moving_path], edge_px)
-            rescale = pose_ds / level_ds
+            level_um = shared_um([reference, moving_path], edge_px)
+            rescale = pose_um / level_um
             up = np.diag([rescale, rescale, 1.0])
             matrix = up @ matrix @ np.linalg.inv(up)
 
             matrix, score = refine(
-                read_level(reference, level_ds), read_level(moving_path, level_ds),
+                read_at_um(reference, level_um), read_at_um(moving_path, level_um),
                 matrix, ANGLE_WINDOW_DEG,
             )
             rotation = np.degrees(np.arctan2(matrix[1, 0], matrix[0, 0]))
-            print(f"  refined at 1/{level_ds:.0f}: angle {rotation:.3f} deg, "
+            print(f"  refined at {level_um:.1f} um/px: angle {rotation:.3f} deg, "
                   f"correlation {score:.4f}")
             matrix = np.linalg.inv(up) @ matrix @ up
-        last_ds = shared_downsample([reference, moving_path], REFINE_EDGES_PX[-1])
-        overlap_png(read_level(reference, last_ds), read_level(moving_path, last_ds),
-                    np.diag([pose_ds / last_ds] * 2 + [1.0]) @ matrix
-                    @ np.linalg.inv(np.diag([pose_ds / last_ds] * 2 + [1.0])),
+        last_um = shared_um([reference, moving_path], REFINE_EDGES_PX[-1])
+        overlap_png(read_at_um(reference, last_um), read_at_um(moving_path, last_um),
+                    np.diag([pose_um / last_um] * 2 + [1.0]) @ matrix
+                    @ np.linalg.inv(np.diag([pose_um / last_um] * 2 + [1.0])),
                     args.out_dir / f"{moving_path.name.split('.')[0]}_overlap.png")
 
         # the pose is in shrunk pixels, the stored matrix in full resolution
@@ -342,6 +353,8 @@ def main() -> None:
             "residual_px": 0.0,
             "slide_shape_rc": [moving_height, moving_width],
             "outline_dice": final_dice,
+            # the full-resolution scale of a true fit: moving um per px over fixed um per px
+            "expected_scale": pixel_um(moving_path) / pixel_um(reference),
         }
         if anchor is not None:
             anchor_dice = mask_dice(fixed_piece, moving_piece, matrix)
@@ -351,7 +364,8 @@ def main() -> None:
                          f"below {MIN_DICE:.2f}; not registering it")
             entries[name]["anchor_dice"] = anchor_dice
         scores[name] = score
-        print(f"  scale {float(np.sqrt(abs(np.linalg.det(full[:2, :2])))):.4f}")
+        print(f"  scale {float(np.sqrt(abs(np.linalg.det(full[:2, :2])))):.4f} "
+              f"(pixel-size ratio {entries[name]['expected_scale']:.4f})")
 
     (args.out_dir / "transforms.json").write_text(json.dumps({
         "reference": str(reference),

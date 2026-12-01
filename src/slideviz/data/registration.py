@@ -14,9 +14,12 @@ from slideviz.data.schema import NonRigid, Registration
 FIELD_DIR = "transforms"  # beside the sidecars; NonRigid.path points into it
 
 
-def napari_affine(registration: Registration, pixel_size_um: float = 1.0) -> np.ndarray:
-    """The transform as napari wants it: row/column order, in the layer's world units."""
+def napari_affine(registration: Registration, pixel_size_um: float = 1.0,
+                  moving_um: float | None = None) -> np.ndarray:
+    """The transform as napari wants it: row/column order, in world um, for a moving layer scaled by `moving_um` (default the reference's `pixel_size_um`)."""
     matrix = SWAP_XY @ np.array(registration.matrix, float) @ SWAP_XY
+    # the matrix maps moving px to reference px; the layer's scale already turned moving px into moving um
+    matrix[:2, :2] *= pixel_size_um / (moving_um or pixel_size_um)
     matrix[:2, 2] *= pixel_size_um
     return matrix
 
