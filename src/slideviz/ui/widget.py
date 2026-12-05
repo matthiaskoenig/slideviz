@@ -93,6 +93,10 @@ NECROSIS_NAME = "necrosis (transformer)"
 # what a DAB slide's stored gradient map is called after its stain
 READOUT_NAME = "readout"
 
+# stains whose stored readout is shown; a nuclear stain is marked so in its layer name and info line
+READOUT_STAINS = (*DAB_STAINS, "hmgb1")
+NUCLEAR_STAINS = ("hmgb1",)
+
 # stored gradient map of a DAB slide, from scripts/cyp2e1_readout.py
 READOUT_SUFFIX = "_readout.npz"
 
@@ -201,6 +205,11 @@ def scan_label(row) -> str:
 def stain_name(stain: str) -> str:
     """How a stain is written in layer names and the info panel."""
     return STAIN_NAMES.get(stain, stain.upper())
+
+
+def readout_label(stain: str) -> str:
+    """How a slide's readout is named after its stain, with (nuclear) for a nuclear stain."""
+    return f"{stain_name(stain)} (nuclear)" if stain in NUCLEAR_STAINS else stain_name(stain)
 
 
 def _column(name: str) -> str:
@@ -740,15 +749,15 @@ class SlideList(QWidget):
         return self._simulated[data]
 
     def _readout_lines(self, directory: str, slides: list) -> list[str]:
-        """Info lines with the CYP2E1-positive share of each DAB slide in the block."""
+        """Info lines with the DAB-positive share of each measured DAB slide in the block."""
         record = self._readout_record(directory)
         measured = record.get("slides_measured", {})
         lines = []
         for row in slides:
             found = measured.get(slide_stem(row))
-            if row["stain"] not in DAB_STAINS or found is None:
+            if row["stain"] not in READOUT_STAINS or found is None:
                 continue
-            stain = stain_name(row["stain"])
+            stain = readout_label(row["stain"])
             lines.append(f"<br><b>{stain} positive</b> (readout, {record.get('written', '')[:10]})")
             if found.get("positive_surviving_pct") is not None:
                 lines.append(f"{found['positive_surviving_pct']:.1f}% of surviving tissue")
@@ -934,7 +943,7 @@ class SlideList(QWidget):
             return
         references = {slide_stem(slides[0])}
         for row in slides:
-            if row["stain"] not in DAB_STAINS:
+            if row["stain"] not in READOUT_STAINS:
                 continue
             path = directory / f"{Path(row['file']).name.split('.')[0]}{READOUT_SUFFIX}"
             if not path.exists():
@@ -955,7 +964,7 @@ class SlideList(QWidget):
             self.viewer.add_image(
                 steps,
                 name=layer_name(animal_name(row["serial_block"], row["substance"]),
-                                f"{stain_name(row['stain'])} {READOUT_NAME}"),
+                                f"{readout_label(row['stain'])} {READOUT_NAME}"),
                 # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
                 scale=(pixel_um, pixel_um),
                 units="um",
