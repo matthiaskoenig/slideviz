@@ -122,10 +122,12 @@ def unlike_training(geometry: dict, trained: dict) -> str | None:
     return None
 
 
-def training_animal(embeddings_meta: dict, slide: str) -> str | None:
-    """The animal a training slide belongs to, from the tile manifest the embeddings were made from; None outside training."""
+def training_animal(embeddings_meta: dict, slide: str, names: list[str]) -> str | None:
+    """The animal a training slide belongs to, from the tile manifest the embeddings were made from; None outside training
+    or when no head was fitted without it."""
     rows = json.loads(Path(embeddings_meta["source_manifest"]).read_text())["tiles"]
-    return next((r["animal"] for r in rows if r["slide"] == slide), None)
+    animal = next((r["animal"] for r in rows if r["slide"] == slide), None)
+    return animal if animal in names else None
 
 
 def map_frame(rows: list[dict]) -> tuple[int, int, tuple[int, int], int]:
@@ -216,7 +218,7 @@ def main() -> None:
         if path.exists():
             raise SystemExit(f"{path} exists; give a new --out")
 
-    animal = None if folder else training_animal(train_meta, slide)
+    animal = None if folder else training_animal(train_meta, slide, names)
     chosen = [names.index(animal)] if animal is not None else list(range(len(names)))
     cutoff = float(np.mean(heads["cutoff"][chosen]))
     if folder:
