@@ -1,8 +1,10 @@
 """Register serial blocks with one method: outline rigid, then DeepFlow non-rigid.
 
 Blocks come from the sidecars in --slides: the slides sharing a serial_block are one
-block, its H&E is the reference, and every other slide not marked excluded is
-registered onto it. A block with no H&E, several, or nothing else is reported and skipped.
+block, its reference is its slide of the first --reference stain it holds (default he, the
+H&E), and every other slide not marked excluded is registered onto it and graded by its
+outline Dice. A block with none of those stains, several slides of the first one it holds,
+or nothing else is reported and skipped.
 A slide file no sidecar names, or a sidecar without serial_block or stain, is reported,
 the rest is registered, and the run exits 1, as it does when nothing was registered.
 Pairs posed on one piece (outline_register.py) are listed at the end for a check by eye.
@@ -10,8 +12,9 @@ Pairs posed on one piece (outline_register.py) are listed at the end for a check
 Works on copies. The run directory gets links to the slides and copies of their
 sidecars, and the transforms go into those copies, so the source set stays as it is
 until the run has been checked. `<out>/slides/` has the NAS layout (sidecars named
-<stem>.json, non-rigid fields in transforms/) and holds finished slides only; a failed
-slide's copies move to `<out>/failed/`, and its H&E's too when no slide of the block registered;
+<stem>.json, non-rigid fields in transforms/) and holds finished slides only; copies move to
+`<out>/failed/` for a slide whose registration raised an error, and its reference's too when
+no slide of the block registered;
 copies of a slide marked excluded since an earlier run move to `<out>/excluded/`.
 
 Run from the repo root, so `uv run` picks the slideviz venv; outline_register.py and the
@@ -39,19 +42,22 @@ import numpy as np
 from nonrigid_register import GRID_UM, code_version
 from outline_register import POSE_EDGE_PX, REFINE_EDGES_PX
 
+from slideviz.analysis.outline import GRADES
 from slideviz.data.registration import (
+    DEFAULT_REFERENCE,
     attach_nonrigid,
     find_sidecar,
     from_valis_run,
+    reference_of,
     write_to_sidecars,
 )
+from slideviz.data.schema import Stain
 from slideviz.io.reader import BACKENDS, suffix_of
 
 REGISTRATION_PROJECT = Path(__file__).resolve().parent
 SLIDEVIZ_PYTHON = [sys.executable]  # the slideviz venv this pipeline runs in
 # this folder's venv; --no-sync: main() syncs it once before the blocks run in parallel
 REGISTRATION_PYTHON = ["uv", "run", "--no-sync", "python"]
-REFERENCE_STAIN = "he"
 SCALE_TOLERANCE = 0.10  # true section scales lie between 0.96 and 1.01 of the pixel-size ratio
 SHEAR_TOLERANCE = 1.05  # a similarity transform is isotropic
 NONRIGID_INPUT = "haematoxylin"
@@ -112,17 +118,6 @@ def find_blocks(source: Path) -> tuple[dict[str, dict[str, dict]], dict[str, str
     for name, why in in_no_block.items():
         print(f"{name}: {why}, so in no block")
     return blocks, excluded, in_no_block
-
-
-def reference_of(sidecars: dict[str, dict]) -> str:
-    """The stem of the block's one H&E; ValueError when it has none, several, or nothing else."""
-    found = sorted(name for name, data in sidecars.items() if data["stain"] == REFERENCE_STAIN)
-    if len(found) != 1:
-        raise ValueError(f"{len(found)} H&E slides not excluded ({', '.join(found) or 'none'}), "
-                         "so no reference")
-    if len(sidecars) == 1:
-        raise ValueError(f"only the H&E {found[0]}, nothing to register")
-    return found[0]
 
 
 def uncommitted() -> str:
@@ -210,6 +205,11 @@ def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code
         "scale": round(float(np.sqrt(abs(np.linalg.det(matrix[:2, :2])))), 4),
         "expected_scale": round(expected, 4),
         "outline_dice": round(registration.outline_dice, 4),
+        "grade": entry["grade"],
+        "sweep_dice": round(entry["sweep_dice"], 4),
+        "mirrored_dice": round(entry["mirrored_dice"], 4),
+        "area_ratio": round(entry["area_ratio"], 4),
+        "sharpness": round(entry["sharpness"], 4),
         **anchor,
         "correlation": round(correlation, 4),
     }
@@ -251,14 +251,15 @@ def register_slide(reference: str, slide: str, sidecars: dict[str, dict], source
         row["failed"] = f"{type(exc).__name__}: {exc}"
         set_aside([slide], run)
     row.update(code=code, finished=now(), seconds=round(time.time() - start))
-    print(f"{slide} {row.get('failed') or 'done'}  ({row['seconds']} s)", flush=True)
+    print(f"{slide} {'error: ' + row['failed'] if 'failed' in row else row['grade']}  ({row['seconds']} s)",
+          flush=True)
     return row
 
 
 def register_block(sidecars: dict[str, dict], source: Path, run: Path, code: str,
-                   grid_um: float) -> list[dict]:
-    """Every slide of one block onto its H&E, as rows of the run record."""
-    reference = reference_of(sidecars)
+                   grid_um: float, order: list[str]) -> list[dict]:
+    """Every slide of one block onto its reference, as rows of the run record."""
+    reference = reference_of({name: data["stain"] for name, data in sidecars.items()}, order)
     rows = [register_slide(reference, slide, sidecars, source, run, code, grid_um)
             for slide in sorted(sidecars) if slide != reference]
     if all("failed" in row for row in rows):
@@ -295,10 +296,17 @@ def main() -> None:
     parser.add_argument("--grid-um", type=float, default=GRID_UM,
                         help="pixel size of the non-rigid grid in um")
     parser.add_argument("--jobs", type=int, default=1, help="blocks registered at once")
+    parser.add_argument("--reference", type=lambda text: text.split(","),
+                        default=list(DEFAULT_REFERENCE),
+                        help="stains tried in order for each block's reference, comma-separated, "
+                             "e.g. he,cyp3a4 (default he)")
     parser.add_argument("--allow-dirty", action="store_true",
                         help="run with uncommitted changes, for tests; the recorded commit "
                              "then differs from the code that ran")
     args = parser.parse_args()
+    unknown_stains = [s for s in args.reference if s not in {stain.value for stain in Stain}]
+    if unknown_stains:
+        sys.exit(f"--reference: no stain {', '.join(unknown_stains)}")
 
     source, run = args.slides.resolve(), args.out.resolve()
     if not source.is_dir():
@@ -315,14 +323,15 @@ def main() -> None:
     blocks, skipped = {}, {}
     for name in names:
         try:
-            reference_of(found[name])
+            reference_of({stem: data["stain"] for stem, data in found[name].items()},
+                         args.reference)
         except ValueError as exc:
             skipped[name] = str(exc)
             print(f"{name}: skipped, {exc}")
             continue
         blocks[name] = found[name]
     if not blocks:
-        print(f"no block in {source} has one H&E and a slide to register onto it")
+        print(f"no block in {source} has a reference and a slide to register onto it")
 
     changes = uncommitted()
     if changes and not args.allow_dirty:
@@ -338,13 +347,15 @@ def main() -> None:
     print(f"{len(blocks)} blocks, code {code}, into {run}", flush=True)
     this_run = {"started": now(), "host": socket.gethostname(), "command": sys.argv,
                 "code": code, "source": str(source), "grid_um": args.grid_um,
+                "reference": args.reference, "grades": GRADES,
                 "blocks": list(blocks), "skipped": skipped, "excluded": excluded,
                 "in_no_block": in_no_block}
     run.mkdir(parents=True, exist_ok=True)
     set_aside(sorted(excluded), run, "excluded")
     with ThreadPoolExecutor(max_workers=args.jobs) as pool:
         rows = [row for block_rows in pool.map(
-            lambda b: register_block(blocks[b], source, run, code, args.grid_um), blocks)
+            lambda b: register_block(blocks[b], source, run, code, args.grid_um, args.reference),
+            blocks)
             for row in block_rows]
     this_run["finished"] = now()
     if code_version() != code:
@@ -353,16 +364,16 @@ def main() -> None:
     write_record(run, this_run, rows)
 
     width = max((len(row["slide"]) for row in rows), default=5)
-    print(f"\n{'slide':{width}s} {'angle':>9s} {'scale':>7s} {'dice':>7s} {'median':>8s} "
-          f"{'p95':>7s}")
+    print(f"\n{'slide':{width}s} {'angle':>9s} {'scale':>7s} {'dice':>7s} {'grade':>9s} "
+          f"{'median':>8s} {'p95':>7s}")
     for row in rows:
         if "failed" in row:
-            print(f"{row['slide']:{width}s} FAILED: {row['failed']}")
+            print(f"{row['slide']:{width}s} error: {row['failed']}")
             continue
         marker = f"  anchored, piece {row['anchor_dice']:.4f}" if "anchor_dice" in row else ""
         print(f"{row['slide']:{width}s} {row['angle_deg']:9.2f} {row['scale']:7.4f} "
-              f"{row['outline_dice']:7.4f} {row['median_um']:6.1f} µm {row['p95_um']:5.1f} µm"
-              f"{marker}")
+              f"{row['outline_dice']:7.4f} {row['grade']:>9s} {row['median_um']:6.1f} µm "
+              f"{row['p95_um']:5.1f} µm{marker}")
     failed = sum("failed" in row for row in rows)
     print(f"\n{len(rows) - failed} of {len(rows)} slides registered, record in "
           f"{run / 'pipeline.json'}")

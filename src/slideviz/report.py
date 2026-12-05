@@ -38,7 +38,8 @@ CALL_RGB = np.array((0, 234, 248), np.float32)
 CALL_OPACITY = 0.42
 # a step whose log exists without its record: it failed, or it runs at this moment
 UNFINISHED = "failed or still running"
-STATUS = {"done": "#009E73", "partly done": "#E69F00", "failed": "#D55E00", UNFINISHED: "#D55E00", "not run": "#999999"}
+STATUS = {"done": "#009E73", "partly done": "#E69F00", "failed": "#D55E00", "error": "#D55E00", UNFINISHED: "#D55E00",
+          "not run": "#999999"}
 # gpu1's data disk, which a laptop mounts with sshfs to open the view folder
 MOUNTED = Path("/data")
 
@@ -237,47 +238,62 @@ def slides_part(run: Path, rows: list[dict], record: dict | None) -> tuple[str, 
     return "done", details, body
 
 
-def registration_part(run: Path, ok: list[dict], jobs: list) -> tuple[str, str, str]:
+def registration_part(run: Path, ok: list[dict], jobs: list, order: list[str]) -> tuple[str, str, str]:
     """Step 2: status, details and the section."""
-    stains: dict[str, list[str]] = {}
+    from slideviz.analysis.outline import GRADES, grade
+    from slideviz.data.registration import block_references
+
+    stains: dict[str, dict[str, str]] = {}
     for r in ok:
-        stains.setdefault(r["block"], []).append(r["stain"])
-    expected = sorted(r["stem"] for r in ok if r["stain"] != "he" and stains[r["block"]].count("he") == 1)
+        stains.setdefault(r["block"], {})[r["stem"]] = r["stain"]
+    references = block_references(stains, order)
+    expected = sorted(stem for block, ref in references.items() for stem in stains[block] if stem != ref)
     record = read_json(run / "registration" / "pipeline.json")
     if not expected:
-        return "not run", "no stained slide with one H&E in its block", ""
+        return "not run", "no stained slide with one reference slide in its block", ""
     if record is None:
         log = run / "registration.log"
         if log.exists():
             return UNFINISHED, f"no record yet; <a href='{rel(log, run)}'>registration.log</a>", ""
         return "not run", f"{len(expected)} slides to register", ""
     rows = {r["slide"]: r for r in record.get("slides", []) if r["slide"] in expected}
-    failed = [s for s, r in rows.items() if "failed" in r]
-    head = ["Slide", "Onto", "Angle (°)", "Scale", "Outline Dice", "Median (µm)", "p95 (µm)", "Time (s)", "Status"]
+    errors = [s for s, r in rows.items() if "failed" in r]
+    head = ["Slide", "Onto", "Angle (°)", "Scale", "Outline Dice", "Grade", "Median (µm)", "p95 (µm)", "Time (s)",
+            "Status"]
     cells, flags, cards = [], [], []
+    ranks: dict[str, int] = dict.fromkeys(GRADES, 0)
     for stem in expected:
         r = rows.get(stem)
-        state = "not run" if r is None else "failed" if "failed" in r else "done"
+        state = "not run" if r is None else "error" if "failed" in r else "done"
+        # rows written before grades are graded from their 4-place Dice
+        rank = (r.get("grade") or grade(r["outline_dice"])
+                if state == "done" and r.get("outline_dice") is not None else None)
+        if state == "done" and rank is not None:
+            ranks[rank] += 1
         cells.append([e(stem), e((r or {}).get("reference")), number((r or {}).get("angle_deg"), 2),
-                      number((r or {}).get("scale"), 4), number((r or {}).get("outline_dice"), 4),
+                      number((r or {}).get("scale"), 4), number((r or {}).get("outline_dice"), 4), e(rank),
                       number((r or {}).get("median_um")), number((r or {}).get("p95_um")),
-                      e((r or {}).get("seconds")), status_cell(state) + (f": {e(r['failed'])}" if state == "failed" else "")])
-        flags.append(state != "done")
+                      e((r or {}).get("seconds")), status_cell(state) + (f": {e(r['failed'])}" if state == "error" else "")])
+        flags.append(state != "done" or rank == "Bad")
         source = run / "registration" / "rigid" / stem / f"{stem}_overlap.png"
         if r is not None and source.exists():
             target = run / FOLDER / f"overlap_{stem}.jpg"
             jobs.append(("overlap", source, target))
-            line = (f"failed: {e(r['failed'])}" if state == "failed" else
-                    f"Dice {number(r.get('outline_dice'), 3)}, median {number(r.get('median_um'))} µm")
+            line = (f"error: {e(r['failed'])}" if state == "error" else
+                    f"{e(rank)}, Dice {number(r.get('outline_dice'), 3)}, median {number(r.get('median_um'))} µm")
             cards.append(f"<div class='card'>{figure(rel(target, run), stem, rel(source, run))}{e(stem)}<br>{line}</div>")
-    done = len(rows) - len(failed)
-    state = ("done" if len(rows) == len(expected) and not failed else "failed" if rows and not done
+    done = len(rows) - len(errors)
+    state = ("done" if len(rows) == len(expected) and not errors else "error" if rows and not done
              else "partly done" if rows else "not run")
-    details = f"{done} of {len(expected)} registered" + (f", {len(failed)} failed" if failed else "")
-    body = ("<p class='note'>Every stain onto the H&amp;E of its animal and lobe: outline rigid, then non-rigid. "
+    details = (f"{done} of {len(expected)} registered" + "".join(f", {n} {name}" for name, n in ranks.items() if n)
+               + (f", {len(errors)} with an error" if errors else ""))
+    *upper, lowest = GRADES
+    cuts = ", ".join(f"{name} from {GRADES[name]:.2f}" for name in upper) + f", {lowest} below (tinted)"
+    body = (f"<p class='note'>Every stain onto the reference of its animal and lobe, the first of {e(', '.join(order))} "
+            f"it holds: outline rigid, then non-rigid. Grade from the outline Dice after the rigid step: {cuts}. "
             "Median and p95: how far the non-rigid step moved points over the tissue. Pictures: tissue edges after "
-            "the rigid step, H&amp;E magenta, stain green, grey where they meet.</p>"
-            + table(head, cells, flags, {2, 3, 4, 5, 6, 7}) + f"<div class='grid'>{''.join(cards)}</div>")
+            "the rigid step, reference magenta, stain green, grey where they meet.</p>"
+            + table(head, cells, flags, {2, 3, 4, 6, 7, 8}) + f"<div class='grid'>{''.join(cards)}</div>")
     return state, details, body
 
 
@@ -337,15 +353,19 @@ def readout_part(run: Path) -> tuple[str, str, str]:
             return UNFINISHED, f"no record yet; <a href='{rel(log, run)}'>readout.log</a>", ""
         return "not run", "", ""
     measured = record.get("slides_measured", {})
-    head = ["Slide", "Stained tissue (mm²)", "Positive (%)", "Positive in surviving (%)",
+    head = ["Slide", "Grade", "Stained tissue (mm²)", "Positive (%)", "Positive in surviving (%)",
             "Necrotic within stained tissue (%)"]
-    cells = [[e(stem), number(r.get("tissue_mm2")), number(r.get("positive_pct")), number(r.get("positive_surviving_pct")),
-              number(r.get("necrotic_pct"))] for stem, r in sorted(measured.items())]
+    cells = [[e(stem), e(r.get("grade")), number(r.get("tissue_mm2")), number(r.get("positive_pct")),
+              number(r.get("positive_surviving_pct")), number(r.get("necrotic_pct"))]
+             for stem, r in sorted(measured.items())]
     sheet = run / "readout" / "contact_sheet.png"
+    references = record.get("references") or []
     body = ("<p class='note'>Relative DAB readout of every registered stained slide (positive share of its tissue), "
-            "split by the necrosis map. Tissue and necrotic share here are those of the stained section on the H&amp;E "
-            "grid; the necrotic share per animal and lobe is the H&amp;E's (step 3, results.tsv).</p>"
-            + table(head, cells, numeric={1, 2, 3, 4})
+            "split by the H&amp;E's necrosis map; a block without an H&amp;E is measured on its reference's grid "
+            "without the split. Tissue and necrotic share here are those of the stained section on its reference's "
+            "grid; the necrotic share per animal and lobe is the H&amp;E's (step 3, results.tsv)."
+            + (f" References, not measured: {len(references)}." if references else "") + "</p>"
+            + table(head, cells, numeric={2, 3, 4, 5})
             + (figure(rel(sheet, run), "readout contact sheet", cls="wide") if sheet.exists() else ""))
     return "done", f"{len(measured)} slides", body
 
@@ -404,7 +424,7 @@ def write(run: Path) -> Path:
     jobs: list[tuple] = []
     notes: list[str] = []
     parts = {"slides": ("1. Slide list", *slides_part(run, rows, record)),
-             "registration": ("2. Registration", *registration_part(run, ok, jobs)),
+             "registration": ("2. Registration", *registration_part(run, ok, jobs, record.get("reference", ["he"]))),
              "necrosis": ("3. Necrosis map", *necrosis_part(run, ok, jobs)),
              "readout": ("4. Readout", *readout_part(run)),
              "results": ("5. Results", *results_part(run)),

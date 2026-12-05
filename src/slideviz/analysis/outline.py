@@ -26,6 +26,15 @@ MIN_DICE = 0.90  # good blocks span 0.9235 to 0.9900
 WEAK_SHARPNESS = 0.03  # below this, confirm the angle by intensity
 AREA_RATIO_LIMIT = 0.25
 
+# lowest final in-place outline Dice of each grade, best first (URQA-like cuts)
+GRADES = {"Excellent": 0.89, "Good": 0.82, "Fair": 0.78, "Bad": 0.0}
+
+
+def grade(outline_dice: float) -> str:
+    """The pair's grade from its final in-place outline Dice at the 4 places every record and display shows."""
+    return next(name for name, cut in GRADES.items() if round(outline_dice, 4) >= cut)
+
+
 def elongation(mask: np.ndarray) -> float:
     """Ratio of the mask's principal axes."""
     biggest = max(regionprops(label(mask)), key=lambda region: region.area)
@@ -177,12 +186,12 @@ class OutlineQC:
 
     @property
     def ok(self) -> bool:
-        """Whether the pair is worth registering."""
+        """Whether the whole outline sets the starting pose."""
         return self.verdict != "reject"
 
 
 def outline_qc(fixed: np.ndarray, moving: np.ndarray) -> OutlineQC:
-    """A pair's OutlineQC: reject for low Dice, a face-down section or an area mismatch, weak for low sharpness (a round outline)."""
+    """A pair's OutlineQC: reject (start from a piece) for low Dice or an area mismatch, weak for low sharpness (a round outline); a mirrored fit that beats upright is a note."""
     angle, score, sharpness, mirrored = best_rotation(fixed, moving)
     ratio = float(moving.sum() / fixed.sum()) if fixed.sum() else 0.0
 
@@ -198,7 +207,6 @@ def outline_qc(fixed: np.ndarray, moving: np.ndarray) -> OutlineQC:
             f"mirrored dice {mirrored:.4f} beats upright {score:.4f}, "
             "so a section may be mounted face down"
         )
-        verdict = "reject"
 
     if abs(ratio - 1.0) > AREA_RATIO_LIMIT:
         notes.append(f"areas differ by {abs(ratio - 1.0):.0%}, more than two sections should")

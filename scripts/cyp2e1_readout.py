@@ -1,4 +1,4 @@
-"""DAB-positive area of each stained slide and its gradient on the H&E grid, split by the necrosis map."""
+"""DAB-positive area of each stained slide and its gradient on its reference's grid, split by the H&E's necrosis map."""
 
 from __future__ import annotations
 
@@ -24,13 +24,14 @@ from slideviz.analysis.dab import (
     relative_readout,
 )
 from slideviz.analysis.flatten import FLATTEN_DIR
+from slideviz.analysis.outline import grade
 from slideviz.analysis.prediction import NECROSIS_RECORD, calls_on_level
 from slideviz.analysis.tiling import pick_level_um
 from slideviz.analysis.tissue import mask_from_level, pick_level
 from slideviz.analysis.warp import load_field, nonrigid_levels
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import read_sidecar, sha256
-from slideviz.data.schema import Registration
+from slideviz.data.schema import Registration, Stain
 from slideviz.io.reader import open_slide
 
 NECROTIC_MIN_SHARE = 0.01  # below 1 % of the covered tissue necrotic (specks on the controls), no necrotic readout
@@ -111,7 +112,7 @@ def readout(rgb: np.ndarray, glass: np.ndarray, outline: np.ndarray, um_per_px: 
 
 
 def measure(job: tuple) -> dict:
-    """One DAB slide: readout and gradient on its H&E partner's grid, raw and optionally flattened."""
+    """One DAB slide: readout and gradient on its reference's grid, raw and optionally flattened."""
     cyp_stem, slides, calls, out, flattened, provenance = job
     side = read_sidecar(slides, cyp_stem)
     registration = Registration.model_validate(side["registration"])
@@ -141,6 +142,7 @@ def measure(job: tuple) -> dict:
         "dose_mg_per_kg": side.get("dose_mg_per_kg"),
         "serial_block": side.get("serial_block"),
         "registration": [registration.method, registration.nonrigid.method],
+        "grade": grade(registration.outline_dice) if registration.outline_dice is not None else None,
         "necrosis_map": calls.name if calls is not None else None,
         "necrosis_cutoff": calls_meta["cutoff"] if calls_meta is not None else None,
         **numbers,
@@ -259,21 +261,33 @@ def main() -> None:
     chosen = chosen_slides(args.slides, args.stains, args.blocks)
     if not chosen:
         raise SystemExit(f"no {', '.join(args.stains)} slides in {args.slides}")
-    jobs, problems = [], []
+    # every slide a registration in --slides names as its reference, also of a stain outside --stain
+    named = {side["registration"]["reference"]
+             for side in chosen_slides(args.slides, [s.value for s in Stain], None).values()
+             if side.get("registration")}
+    jobs, problems, references = [], [], []
     for stem, side in chosen.items():
         if not side.get("registration"):
-            problems.append(f"{stem}: not registered")
+            if stem in named:
+                references.append(stem)
+            else:
+                problems.append(f"{stem}: not registered")
             continue
-        # the H&E partner is the registration's reference, an H&E of the same block
+        # the partner is the registration's reference, a slide of the same block
         reference = side["registration"]["reference"]
         partner = read_sidecar(args.slides, reference)
-        if partner.get("stain") != "he" or partner.get("serial_block") != side.get("serial_block"):
-            problems.append(f"{stem}: registered to {reference}, not an H&E of block {side.get('serial_block')}")
+        if partner.get("serial_block") != side.get("serial_block"):
+            problems.append(f"{stem}: registered to {reference}, a slide of another block")
             continue
+        # calls hold H&E slides only: None for another reference, measured without the split
         jobs.append((stem, args.slides, calls.get(reference), args.out, args.flattened,
                      {"code": code, "settings": settings}))
     if problems:
         raise SystemExit("cannot measure:\n  " + "\n  ".join(problems))
+    if references:
+        print(f"references, not measured: {', '.join(references)}")
+    if not jobs:
+        raise SystemExit(f"nothing to measure: {len(references)} references")
     if args.flattened:
         missing = [job[0] for job in jobs if not (args.slides / FLATTEN_DIR / f"{job[0]}_flatten.npz").exists()]
         if missing:
@@ -291,12 +305,14 @@ def main() -> None:
                      "split": "necrotic where most of the map's measured pixels in a working pixel are necrotic"}
         if necrosis_run is not None else None,
         "flattened": str(args.slides / FLATTEN_DIR) if args.flattened else None,
-        "method": "relative DAB readout and its gradient on the H&E grid, rigid plus non-rigid registration",
+        "method": "relative DAB readout and its gradient on the reference's grid (the H&E, else the block's "
+                  "--reference stain), rigid plus non-rigid registration",
         "stain_vectors": "Ruifrok and Johnston 2001, skimage.color.hed_from_rgb",
         "work_um_per_px": round(results[0]["um_per_px"], 4),
         "map": f"position between the window's low (0) and high ({POSITION_SCALE}) DAB per working pixel, "
                f"uint8, {NO_TISSUE} outside the tissue; steps from dab.gradient_steps",
         "settings": settings,
+        "references": references,
         "slides_measured": {r["stem"]: r["row"] for r in results},
     }
     (args.out / "cyp2e1_readout.json").write_text(json.dumps(record, indent=1))

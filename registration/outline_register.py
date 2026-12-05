@@ -6,12 +6,13 @@ Both slides are read at one shared pixel size in um, so scale is held at 1.0 in 
 size two sections off one block share, also across scanners with different pixel sizes;
 the stored full-resolution matrix then carries the ratio of the two pixel sizes.
 
-A pair whose whole outline fails the outline check starts from one piece instead: the
-largest moving piece that a reference piece fits at the check's Dice, upright beating
-mirrored, sets the starting pose, the refine runs on the whole slide as for every pair,
-and the pair registers when that piece pair still overlaps at the check's Dice. Lobes of
-different rats fit each other at piece Dice up to 0.95 as well, so an anchored pair's
-identity rests on serial_block from the sorting alone.
+A pair whose whole outline falls below the outline check starts from one piece instead:
+the largest moving piece that a reference piece fits at the check's Dice, upright beating
+mirrored, sets the starting pose; where no piece fits, the whole-outline pose stays. The
+refine runs on the whole slide as for every pair, and every pair is written with its grade
+(slideviz.analysis.outline.grade) from the final in-place outline Dice. Lobes of different
+rats fit each other at piece Dice up to 0.95 as well, so an anchored pair's identity rests
+on serial_block from the sorting alone.
 
 Runs in the slideviz venv and reads every format slideviz.io.reader knows. Writes
 transforms.json, the schema slideviz.data.registration.from_valis_run reads, and
@@ -40,6 +41,7 @@ from slideviz.analysis.outline import (
     SWAP_XY,
     align,
     best_rotation,
+    grade,
     outline_qc,
     warp_mask,
 )
@@ -300,17 +302,18 @@ def main() -> None:
 
         report, matrix = pose_from_outline(fixed_mask, moving_mask)
         print(f"  outline: angle {report.angle:.2f} deg, dice {report.dice:.4f}, "
-              f"sharpness {report.sharpness:.4f}, {report.verdict}")
+              f"sharpness {report.sharpness:.4f}, {report.verdict if report.ok else 'start from a piece'}")
         for note in report.notes:
             print(f"    ! {note}")
         anchor = None
         if not report.ok:
             anchor = pose_from_piece(fixed_mask, moving_mask)
             if anchor is None:
-                sys.exit("  the pair fails outline QC and no piece fits; not registering it")
-            fixed_piece, moving_piece, angle, sweep_dice, matrix = anchor
-            print(f"  anchored on a {moving_piece.sum() * pose_um**2 / 1e6:.1f} mm2 piece: "
-                  f"angle {angle:.2f} deg, piece dice {sweep_dice:.4f}")
+                print("  no piece fits, so the whole-outline pose stays")
+            else:
+                fixed_piece, moving_piece, angle, sweep_dice, matrix = anchor
+                print(f"  anchored on a {moving_piece.sum() * pose_um**2 / 1e6:.1f} mm2 piece: "
+                      f"angle {angle:.2f} deg, piece dice {sweep_dice:.4f}")
 
         # coarse to fine, each level improving on the one before
         for edge_px in REFINE_EDGES_PX:
@@ -344,7 +347,7 @@ def main() -> None:
 
         name = moving_path.name.split(".")[0]
         final_dice = mask_dice(fixed_mask, moving_mask, matrix)
-        print(f"  final outline dice {final_dice:.4f}")
+        print(f"  final outline dice {final_dice:.4f}, {grade(final_dice)}")
         dices[name] = final_dice
         entries[name] = {
             "source": str(moving_path),
@@ -355,14 +358,15 @@ def main() -> None:
             "outline_dice": final_dice,
             # the full-resolution scale of a true fit: moving um per px over fixed um per px
             "expected_scale": pixel_um(moving_path) / pixel_um(reference),
+            "grade": grade(final_dice),
+            "sweep_dice": report.dice,
+            "mirrored_dice": report.mirrored_dice,
+            "area_ratio": report.area_ratio,
+            "sharpness": report.sharpness,
         }
         if anchor is not None:
-            anchor_dice = mask_dice(fixed_piece, moving_piece, matrix)
-            print(f"  final anchor piece dice {anchor_dice:.4f}")
-            if anchor_dice < MIN_DICE:
-                sys.exit(f"  the refine leaves the anchor pieces at dice {anchor_dice:.4f}, "
-                         f"below {MIN_DICE:.2f}; not registering it")
-            entries[name]["anchor_dice"] = anchor_dice
+            entries[name]["anchor_dice"] = mask_dice(fixed_piece, moving_piece, matrix)
+            print(f"  final anchor piece dice {entries[name]['anchor_dice']:.4f}")
         scores[name] = score
         print(f"  scale {float(np.sqrt(abs(np.linalg.det(full[:2, :2])))):.4f} "
               f"(pixel-size ratio {entries[name]['expected_scale']:.4f})")

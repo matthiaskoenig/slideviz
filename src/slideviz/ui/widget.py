@@ -38,6 +38,7 @@ from slideviz.analysis.dab import (
 from slideviz.analysis.flatten import DAB_STAINS, FLATTEN_DIR, flatten_levels
 from slideviz.analysis.flatten import load as load_flattening
 from slideviz.analysis.masked import to_rgba
+from slideviz.analysis.outline import grade
 from slideviz.analysis.prediction import (
     CALL_LOOK,
     NECROSIS_RECORD,
@@ -264,7 +265,7 @@ def registration_lines(registration: Registration) -> list[str]:
     if registration.error_um is not None:
         score = f", {registration.error_um:.0f} um"
     elif registration.outline_dice is not None:
-        score = f", Dice {registration.outline_dice:.3f}"
+        score = f", Dice {registration.outline_dice:.4f}, {grade(registration.outline_dice)}"
     lines = [f"rigid: {method}{score}", f"rotation {rotation:.1f} deg, scale {scale:.3f}"]
     nonrigid = registration.nonrigid
     if nonrigid is None:
@@ -571,14 +572,24 @@ class SlideList(QWidget):
             )
             self.list.addItem(item)
 
-    @staticmethod
-    def _block_slides(directory: str, block: str) -> list:
-        """Every slide of one block, reference stain first so it is layer zero."""
+    @classmethod
+    def _block_slides(cls, directory: str, block: str) -> list:
+        """Every slide of one block, the slide its registrations name as reference first (else the H&E), so it is layer zero."""
         rows = query(
             f"{SELECT_SQL} WHERE directory = ? AND serial_block = ? {ORDER_SQL}",
             (directory, block),
         )
-        return sorted(rows, key=lambda r: r["stain"] != REFERENCE_STAIN)
+        named = set(map(cls._named_reference, rows))
+        return sorted(rows, key=lambda r: (slide_stem(r) not in named, r["stain"] != REFERENCE_STAIN))
+
+    @classmethod
+    def _named_reference(cls, row) -> str | None:
+        """The reference a slide's registration names, or None without one or with an unreadable sidecar."""
+        try:
+            registration = cls._registration(row)
+        except (ValueError, OSError):  # opening the slide reports the unreadable sidecar
+            return None
+        return registration.reference if registration is not None else None
 
     @staticmethod
     def _block_row(directory: str, block: str):
@@ -620,6 +631,7 @@ class SlideList(QWidget):
         lines = [f"<b>{block_title(self._block_row(directory, block))}</b>"]
         grades = {sidecar.grade_lab for sidecar in map(self._sidecar, slides) if sidecar is not None and sidecar.grade_lab}
         lines.extend(f"lab grade: {grade}" for grade in sorted(grades))
+        named = set(map(self._named_reference, slides))
         for row in slides:
             sidecar = self._sidecar(row)
             if sidecar is None:
@@ -627,7 +639,7 @@ class SlideList(QWidget):
             details = [f"ID corrected: {sidecar.animal_id_corrected}"] if sidecar.animal_id_corrected else []
             if sidecar.registration is not None:
                 details.extend(registration_lines(sidecar.registration))
-            elif row["stain"] != REFERENCE_STAIN:
+            elif slide_stem(row) not in named and row["stain"] != REFERENCE_STAIN:
                 details.append("not registered")
             # a stain gets a heading only when something is said about it
             if details:
@@ -914,14 +926,13 @@ class SlideList(QWidget):
         self._set_busy(False)
 
     def _load_readouts(self, slides: list) -> None:
-        """Add the stored gradient map of each DAB slide, on its H&E partner's grid."""
+        """Add the stored gradient map of each DAB slide, on its reference's grid."""
         import numpy as np
 
         directory = settings.predictions_dir(Path(slides[0]["directory"]))
         if directory is None or not directory.is_dir():
             return
-        references = {slide_stem(row)
-                      for row in slides if row["stain"] == REFERENCE_STAIN}
+        references = {slide_stem(slides[0])}
         for row in slides:
             if row["stain"] not in DAB_STAINS:
                 continue
@@ -937,9 +948,9 @@ class SlideList(QWidget):
                 log.exception("could not load readout %s", path)
                 self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
                 continue
-            # the map is drawn in the H&E frame, so it only fits that H&E slide
+            # the map is drawn in the reference's frame, so it only fits that reference slide
             if reference not in references:
-                log.warning("%s is on %s, not on this block's H&E", path.name, reference)
+                log.warning("%s is on %s, not on this block's reference", path.name, reference)
                 continue
             self.viewer.add_image(
                 steps,

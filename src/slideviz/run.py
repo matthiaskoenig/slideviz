@@ -7,18 +7,21 @@ Writes into <out> only. A rerun into the same <out> skips the work already done.
    found; slides/ (a link and a sidecar per readable slide, named by stem), slides.tsv (one row per file with its
    status), slides.json. A name that does not fit the pattern stops the run before anything is written; files in
    other formats are listed as skipped, slides with a broken header as unreadable. --check stops here.
-2. Registration: every other stain onto the H&E of its animal and lobe (registration/pipeline.py: outline rigid, then
-   DeepFlow non-rigid) into registration/, its log in registration.log. Blocks with a record are not run again.
+2. Registration: every other stain onto the reference of its animal and lobe, its H&E, else its slide of the next
+   --reference stain (registration/pipeline.py: outline rigid, then DeepFlow non-rigid), each pair graded Excellent,
+   Good, Fair or Bad by its outline Dice, into registration/, its log in registration.log. Blocks with a record are not
+   run again.
 3. Necrosis map on every H&E: tiles (scripts/export_field_tiles.py, CPU, several slides at once), the map on the next
    free GPU (ml/predict_slide_patches.py with the --model folder, colour matched onto its stain reference, the encoder
    from its hf/ cache with downloads off; the same pass writes the encoder's attention), the tiles removed; then the
    calls and areas (scripts/necrosis_slides.py) once every H&E has a map. necrosis/maps/ (maps and attention),
    necrosis/calls/ (necrosis_slides.json), a log per slide in necrosis/logs/. Finished maps and calls are kept on a
    rerun.
-4. Readout: the relative DAB readout of every registered stained slide, split by the necrosis map
-   (scripts/cyp2e1_readout.py) into readout/, its log in readout.log; kept on a rerun once its record exists.
-5. Results: results.tsv, one row per dose, animal and lobe (tissue, necrotic share, each stain's positive share), and
-   results.png / results.pdf (necrotic share per dose and per lobe, each stain's positive share per dose).
+4. Readout: the relative DAB readout of every registered stained slide, split by the H&E's necrosis map; a block
+   without an H&E is read out on its reference without the split (scripts/cyp2e1_readout.py) into readout/, its log
+   in readout.log; kept on a rerun once its record exists.
+5. Results: results.tsv, one row per dose, animal and lobe (tissue, necrotic share, each stain's grade and positive
+   share), and results.png / results.pdf (necrotic share per dose and per lobe, each stain's positive share per dose).
 6. View: view/, every slide with its newest sidecar, the non-rigid fields and the maps (with the attention) as
    predictions/, for slideviz-view --data <out>/view. Its links are relative, so a computer that mounts the disk
    holding the run folder and the slides (sshfs gpu1:/data) opens it as well.
@@ -44,7 +47,9 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 from slideviz import log
+from slideviz.analysis.outline import grade
 from slideviz.data.provenance import code_version
+from slideviz.data.registration import DEFAULT_REFERENCE, block_references
 from slideviz.data.schema import Modality, Slide, Species, Stain
 from slideviz.io.reader import BACKENDS, slide_info, suffix_of
 
@@ -227,9 +232,15 @@ def main() -> None:
     parser.add_argument("--gpus", type=int, default=None, help="GPUs used for the necrosis map (default: all)")
     parser.add_argument("--tile-jobs", type=int, default=max(1, min(16, (os.cpu_count() or 16) // 16)),
                         help="slides cut into tiles at once (default: one per 16 cores, at most 16)")
+    parser.add_argument("--reference", type=lambda text: text.split(","), default=list(DEFAULT_REFERENCE),
+                        help="stains tried in order for each animal and lobe's reference, comma-separated "
+                             "(default he), e.g. he,cyp3a4")
     parser.add_argument("--check", action="store_true", help="stop after the slide list")
     args = parser.parse_args()
     log.setup()
+    unknown = [s for s in args.reference if s not in STAINS]
+    if unknown:
+        sys.exit(f"--reference: no stain {', '.join(unknown)} (known: {', '.join(STAINS)})")
 
     folder, out = args.folder.resolve(), args.out.resolve()
     if not folder.is_dir():
@@ -238,6 +249,11 @@ def main() -> None:
         sys.exit(f"--out {out} lies inside {folder}; give a run folder outside it")
     if not TOKEN.fullmatch(args.substance):
         sys.exit(f"--substance '{args.substance}': lowercase letters, digits and hyphens only")
+    # a run folder keeps the --reference of its first run; slides.json from before the option means he
+    written = out / "slides.json"
+    earlier = json.loads(written.read_text()).get("reference", list(DEFAULT_REFERENCE)) if written.exists() else None
+    if earlier is not None and earlier != args.reference:
+        sys.exit(f"{written} was written with --reference {','.join(earlier)}; give a new --out")
 
     # the ml and registration projects run uv in their own venvs; this one's VIRTUAL_ENV only makes uv warn there
     os.environ.pop("VIRTUAL_ENV", None)
@@ -246,7 +262,7 @@ def main() -> None:
     if args.check:
         logger.info("--check: stopped after the slide list; report %s", out / "report.html")
         return
-    register(ok, out, args.jobs)
+    register(ok, out, args.jobs, args.reference)
     reported(out)
     necrosis(ok, out, args.model.resolve(), args.gpus, args.tile_jobs)
     reported(out)
@@ -272,7 +288,7 @@ def reported(out: Path) -> None:
 
 
 def readout(ok: list[dict], out: Path) -> None:
-    """Step 4: the relative DAB readout of every registered stained slide, split by the necrosis map."""
+    """Step 4: the relative DAB readout of every registered stained slide, split by the H&E's necrosis map."""
     stains = sorted({r["stain"] for r in ok if r["stain"] != Stain.HE.value})
     registered, target = out / "registration" / "slides", out / "readout"
     if not stains or not registered.is_dir():
@@ -303,6 +319,7 @@ def results(ok: list[dict], out: Path) -> None:
     path = out / "readout" / READOUT_RECORD
     measured = json.loads(path.read_text())["slides_measured"] if path.exists() else {}
     registered = {row["slide"]: row for row in recorded(out / "registration" / "pipeline.json")}
+    references = {row["reference"] for row in registered.values()}
     blocks: dict[str, list[dict]] = {}
     for r in ok:
         blocks.setdefault(r["block"], []).append(r)
@@ -317,7 +334,10 @@ def results(ok: list[dict], out: Path) -> None:
                     row["necrotic_pct"] = round(100 * necrotic[s["stem"]]["area_E"], 2)
                 continue
             reg = registered.get(s["stem"], {})
-            row[f"{s['stain']}_registered"] = "failed" if "failed" in reg else "yes" if reg else "no"
+            # rows written before grades are graded from their 4-place Dice
+            row[f"{s['stain']}_grade"] = ("reference" if s["stem"] in references else None if not reg
+                                          else "error" if "failed" in reg
+                                          else reg.get("grade") or grade(reg["outline_dice"]))
             row[f"{s['stain']}_positive_pct"] = measured.get(s["stem"], {}).get("positive_pct")
             row[f"{s['stain']}_positive_surviving_pct"] = measured.get(s["stem"], {}).get("positive_surviving_pct")
         rows.append(row)
@@ -522,12 +542,12 @@ def recorded(path: Path) -> list[dict]:
     return json.loads(path.read_text()).get("slides", []) if path.exists() else []
 
 
-def register(ok: list[dict], out: Path, jobs: int) -> None:
-    """Register every block with one H&E and another stain that the run record does not hold yet."""
-    stains: dict[str, list[str]] = {}
+def register(ok: list[dict], out: Path, jobs: int, reference: list[str]) -> None:
+    """Register every block with a reference and another slide that the run record does not hold yet."""
+    stains: dict[str, dict[str, str]] = {}
     for r in ok:
-        stains.setdefault(r["block"], []).append(r["stain"])
-    blocks = sorted(b for b, s in stains.items() if s.count(Stain.HE.value) == 1 and len(s) > 1)
+        stains.setdefault(r["block"], {})[r["stem"]] = r["stain"]
+    blocks = sorted(block_references(stains, reference))
     record = out / "registration" / "pipeline.json"
     done = {row["block"] for row in recorded(record)}
     todo = [b for b in blocks if b not in done]
@@ -535,7 +555,7 @@ def register(ok: list[dict], out: Path, jobs: int) -> None:
                 len(todo))
     if todo:
         command = [sys.executable, str(REGISTRATION), *todo, "--slides", str(out / "slides"),
-                   "--out", str(out / "registration"), "--jobs", str(jobs)]
+                   "--out", str(out / "registration"), "--jobs", str(jobs), "--reference", ",".join(reference)]
         code = run_logged(command, out / "registration.log", REPO)
         if code:
             logger.warning("the registration exited %d; see the lines above and %s", code, out / "registration.log")
@@ -607,7 +627,8 @@ def slide_list(args: argparse.Namespace, folder: Path, out: Path) -> list[dict]:
               "unreadable": sum(r["status"].startswith(("unreadable", "unusable")) for r in rows)}
     record = {"step": "slide list", "written": datetime.now(UTC).isoformat(timespec="seconds"),
               "code": code_version(Path(__file__)), "command": sys.argv, "folder": str(folder),
-              "species": args.species, "substance": args.substance, "modality": args.modality, **counts}
+              "species": args.species, "substance": args.substance, "modality": args.modality,
+              "reference": args.reference, **counts}
     (out / "slides.json").write_text(json.dumps(record, indent=1) + "\n")
 
     for line in overview(rows):

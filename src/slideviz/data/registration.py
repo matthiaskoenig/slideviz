@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Sequence
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -12,6 +13,34 @@ from slideviz.analysis.outline import SWAP_XY
 from slideviz.data.schema import NonRigid, Registration
 
 FIELD_DIR = "transforms"  # beside the sidecars; NonRigid.path points into it
+DEFAULT_REFERENCE = ("he",)  # stains tried in order for a block's reference
+
+
+def reference_of(stains: dict[str, str], order: Sequence[str] = DEFAULT_REFERENCE) -> str:
+    """The stem of a block's reference from {stem: stain}: its one slide of the first stain in `order` it holds; ValueError when it holds none of them, several of that stain, or nothing else."""
+    stain = next((s for s in order if s in stains.values()), None)
+    if stain is None:
+        raise ValueError(f"no {' or '.join(order)} slide not excluded, so no reference")
+    found = sorted(stem for stem, s in stains.items() if s == stain)
+    name = "H&E" if stain == "he" else stain.upper()
+    if len(found) > 1:
+        raise ValueError(f"{len(found)} {name} slides not excluded ({', '.join(found)}), "
+                         "so no reference")
+    if len(stains) == 1:
+        raise ValueError(f"only the {name} {found[0]}, nothing to register")
+    return found[0]
+
+
+def block_references(blocks: dict[str, dict[str, str]],
+                     order: Sequence[str] = DEFAULT_REFERENCE) -> dict[str, str]:
+    """{block: reference stem} for the blocks of {block: {stem: stain}} that have one by reference_of."""
+    found = {}
+    for block, stains in blocks.items():
+        try:
+            found[block] = reference_of(stains, order)
+        except ValueError:
+            continue
+    return found
 
 
 def napari_affine(registration: Registration, pixel_size_um: float = 1.0,
