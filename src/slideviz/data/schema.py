@@ -160,6 +160,7 @@ class Slide(BaseModel):
     # filled in while indexing
     directory: str | None = None
     scene: int = Field(default=0, ge=0)
+    stem: str | None = None  # the sidecar's name up to its first dot, the key of the slide's maps
 
 
 # SQLite type per python type

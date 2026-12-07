@@ -81,6 +81,8 @@ def read_sidecars(directory: Path,
             log.info("skipping %s (%s)", path.name, data["excluded"])
             continue
         data["directory"] = str(root)  # the indexed root
+        # maps beside the slides are named after the sidecar, which a view folder names apart from the image
+        data["stem"] = path.name.split(".")[0]
         # path relative to the indexed root, subdirectories kept; a view folder's sidecar names an image elsewhere
         # (../APAP_zarr/<stem>.zarr), which stays relative to the root
         data["file"] = os.path.relpath(os.path.normpath(path.parent / data["file"]), root)

@@ -171,6 +171,16 @@ ATTENTION_NAME = "attention (transformer)"
 ATTENTION_SHOWN_LOG2 = (-2.0, 2.0)  # a quarter to four times an even spread over the tile
 ATTENTION_OPACITY = 0.8
 
+# class maps beside the predictions, per H&E slide on one of its pyramid levels (classes: 0 clear, k in colour k):
+# suffix -> (what the layer shows, RGB per class); the fat map of the steatosis readout, her checked necrosis label
+# and the not-liver tissue of the liver check
+CLASS_MAPS = {
+    "_steatosis_view.npz": ("fat, blue macro, orange micro (transformer)", [(0, 114, 178), (230, 159, 0)]),
+    "_necrosis_label.npz": ("necrosis label (checked)", [(213, 94, 0)]),
+    "_not_liver.npz": ("not liver (probe)", [(110, 110, 110)]),
+}
+CLASS_OPACITY = 0.42
+
 # scripts/zonation_layers.py output beside the predictions, per DAB slide: the CYP2E1 landscape and its lobule borders
 LOBULES_SUFFIX = "_lobules.npz"
 BORDERS_NAME = "lobule borders (from CYP2E1)"
@@ -191,7 +201,9 @@ log = logging.getLogger(__name__)
 
 
 def slide_stem(row) -> str:
-    """A slide's file name up to the first dot, the key its readout, flattening and stain statistics share."""
+    """A slide's sidecar name up to the first dot (an index without it: the file's), the key its maps share."""
+    if "stem" in row.keys() and row["stem"]:  # noqa: SIM118, a sqlite3.Row's `in` looks at its values
+        return row["stem"]
     return Path(row["file"]).name.split(".")[0]
 
 
@@ -351,6 +363,24 @@ def attention_layer(path: Path, animal: str, reference: str) -> Image:
     # block (i, j) is centred at offset + (i, j) * um in the H&E frame
     return Image(codes, name=layer_name(animal, ATTENTION_NAME), colormap=colormap, contrast_limits=(0, 256),
                  scale=(um, um), translate=offset, units="um", interpolation2d="nearest", opacity=ATTENTION_OPACITY,
+                 blending="translucent_no_depth", visible=False)
+
+
+def class_layer(path: Path, animal: str, reference: str, what: str, colours: list) -> Image:
+    """A stored class map of one H&E slide as a hidden layer on its grid: class k in colour k, 0 clear."""
+    import numpy as np
+
+    with np.load(path) as stored:
+        if str(stored["reference"]) != reference:
+            raise ValueError(f"drawn on {stored['reference']}, not on {reference}")
+        classes = stored["classes"]
+        um = float(stored["um_per_px"])
+        offset = tuple(float(v) for v in stored["offset_um"])
+    rgba = [(0.0, 0.0, 0.0, 0.0)] + [(r / 255, g / 255, b / 255, 1.0) for r, g, b in colours]
+    colormap = Colormap(rgba, controls=np.linspace(0, 1, len(rgba) + 1).tolist(), interpolation="zero", name=what)
+    # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
+    return Image(classes, name=layer_name(animal, what), colormap=colormap, contrast_limits=(0, len(rgba)),
+                 scale=(um, um), translate=offset, units="um", interpolation2d="nearest", opacity=CLASS_OPACITY,
                  blending="translucent_no_depth", visible=False)
 
 
@@ -608,7 +638,7 @@ class SlideList(QWidget):
     @staticmethod
     def _sidecar(row) -> Slide | None:
         """A slide's full sidecar with its nested fields such as the registration, or None when absent."""
-        sidecar = find_sidecar(sidecar_folder(row), Path(row["file"]).name.split(".")[0])
+        sidecar = find_sidecar(sidecar_folder(row), slide_stem(row))
         return Slide(**json.loads(sidecar.read_text())) if sidecar else None
 
     @classmethod
@@ -945,7 +975,7 @@ class SlideList(QWidget):
         for row in slides:
             if row["stain"] not in READOUT_STAINS:
                 continue
-            path = directory / f"{Path(row['file']).name.split('.')[0]}{READOUT_SUFFIX}"
+            path = directory / f"{slide_stem(row)}{READOUT_SUFFIX}"
             if not path.exists():
                 continue
             try:
@@ -991,6 +1021,27 @@ class SlideList(QWidget):
                 self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
                 continue
             for layer in layers:
+                self.viewer.add_layer(layer)
+
+    def _load_classes(self, shown: list[dict]) -> None:
+        """Add each class map of the H&E slides shown in their own frame, hidden, on that slide's grid."""
+        for opened in shown:
+            row = opened["row"]
+            directory = settings.predictions_dir(Path(row["directory"]))
+            if directory is None or not directory.is_dir():
+                continue
+            for suffix, (what, colours) in CLASS_MAPS.items():
+                path = directory / f"{slide_stem(row)}{suffix}"
+                if not path.exists():
+                    continue
+                scan = scan_label(row)
+                try:
+                    layer = class_layer(path, animal_name(row["serial_block"], row["substance"]), slide_stem(row),
+                                        f"{what} {scan}" if scan else what, colours)
+                except (OSError, ValueError, KeyError) as exc:
+                    log.exception("could not load %s", path)
+                    self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
+                    continue
                 self.viewer.add_layer(layer)
 
     def _load_attention(self, slides: list) -> None:
@@ -1112,6 +1163,7 @@ class SlideList(QWidget):
             self._load_lobules(slides)
             self._load_simulated(slides)
             self._load_meshes(animal, directory)
+            self._load_classes(state["he"])
             self._load_attention(slides)
             self._load_necrosis(animal, state["he"])
             log.info("opened %s", block_title(slides[0]))
