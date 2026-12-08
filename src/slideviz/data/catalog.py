@@ -93,12 +93,23 @@ def read_sidecars(directory: Path,
     return records
 
 
-def _drop_if_stale(conn: sqlite3.Connection) -> None:
-    """Drop the table when its columns or their NOT NULL marks differ from the model."""
+def _stale(conn: sqlite3.Connection) -> bool:
+    """Whether the table's columns or their NOT NULL marks differ from the model; False without a table."""
     existing = [(r[1], bool(r[3])) for r in conn.execute("PRAGMA table_info(slides)")]
     expected = [(name, name in REQUIRED or name in DERIVED) for name in COLUMNS]
-    if existing and existing != expected:
+    return bool(existing) and existing != expected
+
+
+def _drop_if_stale(conn: sqlite3.Connection) -> None:
+    """Drop the table when its columns or their NOT NULL marks differ from the model."""
+    if _stale(conn):
         conn.execute("DROP TABLE slides")
+
+
+def index_is_stale(db_path: Path | None = None) -> bool:
+    """Whether the index on disk was built for another version of the Slide model."""
+    with sqlite3.connect(db_path or default_db()) as conn:
+        return _stale(conn)
 
 
 def check(records: list[dict]) -> None:

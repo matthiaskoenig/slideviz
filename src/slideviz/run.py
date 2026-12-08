@@ -1,6 +1,7 @@
 """Run a set of slides named <dose>mg_<animal>_<lobe>_<stain>.<format> through the pipeline, every step in order.
 
-    uv run slideviz-run <folder> --species mouse --substance apap --out <run folder> [--check]
+    uv run slideviz-run <folder> --study "Jena mouse APAP" --species mouse --substance apap [--dose-unknown 999] \
+        [--lobes rl=1,cl=2,lll=3,rml=4] --out <run folder> [--check]
 
 Writes into <out> only. A rerun into the same <out> skips the work already done.
 1. Slide list: every file name and header under <folder> (subfolders too), one row per animal and lobe with the stains
@@ -50,7 +51,7 @@ from slideviz import log
 from slideviz.analysis.outline import grade
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import DEFAULT_REFERENCE, block_references
-from slideviz.data.schema import Modality, Slide, Species, Stain
+from slideviz.data.schema import Condition, Modality, Slide, Species, Stain
 from slideviz.io.reader import BACKENDS, slide_info, suffix_of
 
 logger = logging.getLogger(__name__)
@@ -152,11 +153,15 @@ def read_header(row: dict) -> dict:
 
 
 def sidecar(r: dict, args: argparse.Namespace) -> dict:
-    """The slide's sidecar, checked against the Slide model."""
-    car = {"file": r["stem"] + r["suffix"], "species": args.species, "substance": args.substance,
-           "dose_mg_per_kg": r["dose_mg_per_kg"], "animal_id": r["animal"], "stain": r["stain"],
+    """The slide's sidecar without empty fields, checked against the Slide model."""
+    dose = None if r["dose_mg_per_kg"] == args.dose_unknown else r["dose_mg_per_kg"]
+    car = {"file": r["stem"] + r["suffix"], "study": args.study, "species": args.species,
+           "condition": "control" if dose == 0 else args.substance.upper(), "substance": args.substance,
+           "dose_mg_per_kg": dose, "animal_id": r["animal"], "stain": r["stain"],
            "modality": args.modality, "serial_block": r["block"], "original_name": r["original_name"],
-           "lobes": r["lobe"], "pixel_size_um": r["pixel_size_um"], "source_path": r["source_path"]}
+           "lobe": args.lobes.get(r["lobe"], r["lobe"]), "pixel_size_um": r["pixel_size_um"],
+           "source_path": r["source_path"]}
+    car = {k: v for k, v in car.items() if v is not None}
     Slide.model_validate(car)
     return car
 
@@ -220,8 +225,14 @@ def main() -> None:
     """Run every step in order; --check stops after the slide list."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("folder", type=Path, help=f"slides named {PATTERN}, e.g. {EXAMPLE}")
+    parser.add_argument("--study", required=True, help="the study the slides belong to, e.g. 'Jena mouse APAP'")
     parser.add_argument("--species", required=True, choices=[s.value for s in Species])
     parser.add_argument("--substance", required=True, help="what the dose is of, e.g. apap")
+    parser.add_argument("--dose-unknown", type=int, default=None,
+                        help="the dose in the names that stands for an unknown dose, e.g. 999; its sidecars carry none")
+    parser.add_argument("--lobes", type=lambda text: dict(pair.split("=", 1) for pair in text.split(",")), default={},
+                        help="the lobe written into the sidecars per lobe token of the names, comma-separated "
+                             "token=lobe pairs, e.g. rl=1,cl=2,lll=3,rml=4; tokens not listed are written as they are")
     parser.add_argument("--modality", default=Modality.BRIGHTFIELD.value, choices=[m.value for m in Modality])
     parser.add_argument("--out", type=Path, required=True, help="run folder; nothing is written anywhere else")
     parser.add_argument("--workers", type=int, default=8, help="headers read at once")
@@ -249,6 +260,9 @@ def main() -> None:
         sys.exit(f"--out {out} lies inside {folder}; give a run folder outside it")
     if not TOKEN.fullmatch(args.substance):
         sys.exit(f"--substance '{args.substance}': lowercase letters, digits and hyphens only")
+    if args.substance.upper() not in {c.value for c in Condition}:
+        sys.exit(f"--substance '{args.substance}': no condition {args.substance.upper()} in the schema "
+                 f"(known: {', '.join(c.value for c in Condition)})")
     # a run folder keeps the --reference of its first run; slides.json from before the option means he
     written = out / "slides.json"
     earlier = json.loads(written.read_text()).get("reference", list(DEFAULT_REFERENCE)) if written.exists() else None

@@ -7,7 +7,14 @@ from enum import StrEnum
 from typing import Annotated
 
 import numpy as np
-from pydantic import BaseModel, ConfigDict, Field, PlainSerializer, field_validator
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    field_validator,
+    model_validator,
+)
 
 # unknown fields are a validation error; enum fields hold the plain string value
 STRICT = ConfigDict(extra="forbid", use_enum_values=True)
@@ -39,6 +46,19 @@ class Stain(StrEnum):
     GS = "gs"  # glutamine synthetase, the ring of cells around central veins
     CYP2D6 = "cyp2d6"
     CYP3A4 = "cyp3a4"
+
+
+class Condition(StrEnum):
+    """What the study did to the animal or the liver, one word set across studies."""
+
+    CONTROL = "control"  # untreated, a dose of 0, standard feed or normal liver (the lab's sheets say normal)
+    APAP = "APAP"
+    STEATOSIS = "steatosis"
+    MACHINE_PERFUSION = "machine perfusion"
+
+
+# the conditions that name a substance, so they need one
+SUBSTANCES = {Condition.APAP}
 
 
 class Modality(StrEnum):
@@ -118,9 +138,11 @@ class Slide(BaseModel):
     model_config = STRICT
 
     file: Name
+    study: Name  # the study the slide belongs to, e.g. Mouse APAP (dose series); the viewer's first filter
     species: Species
+    condition: Condition | None = None  # required unless the slide is excluded
     substance: Name | None = None  # the treatment, e.g. apap; rat slides carry none
-    dose_mg_per_kg: int | None = Field(default=None, ge=0)  # rat slides carry none
+    dose_mg_per_kg: int | None = Field(default=None, ge=0)  # None without a substance, or where the dose is unknown
     animal_id: Name
     stain: Stain
     modality: Modality
@@ -134,13 +156,12 @@ class Slide(BaseModel):
     # why animal_id differs from the scanner's name, e.g. a lab labelling swap
     animal_id_corrected: str | None = None
     case_id: str | None = None
-    lobes: str | None = None
+    lobe: Name | None = None  # the one liver lobe a lobe slide shows, e.g. 1 to 4 until the lab names them
+    pieces_lab: str | None = None  # the lab's label of the pieces on the section, as written, e.g. LLL, RML, RSL, ICL
     antibody_dilution: str | None = None
     staining_run: str | None = None
     section_index: int | None = Field(default=None, ge=1)  # position in the block's cut order, 1 is cut first
 
-    # study condition, as the lab's sheets give it
-    condition: str | None = None  # e.g. normal, steatosis
     diet: str | None = None  # e.g. MCD+HF; None is standard feed or not an animal study
     diet_weeks: int | None = Field(default=None, ge=0)
     grade_lab: str | None = None  # the lab's histology grade as written, e.g. 50%macro pp+50%micro pc
@@ -161,6 +182,25 @@ class Slide(BaseModel):
     directory: str | None = None
     scene: int = Field(default=0, ge=0)
     stem: str | None = None  # the sidecar's name up to its first dot, the key of the slide's maps
+
+    @model_validator(mode="after")
+    def _dose_fits_condition(self) -> Slide:
+        """A slide in the index has a condition; with a substance, dose 0 is control and any other dose the substance."""
+        if self.condition is None:
+            if self.excluded is None:
+                raise ValueError("condition: none given; give one, or exclude the slide with the reason")
+            return self
+        if self.substance is None:
+            if self.dose_mg_per_kg is not None:
+                raise ValueError(f"dose_mg_per_kg: {self.dose_mg_per_kg} without a substance")
+            if self.condition in SUBSTANCES:
+                raise ValueError(f"condition: {self.condition} without a substance")
+            return self
+        expected = Condition.CONTROL if self.dose_mg_per_kg == 0 else self.substance.upper()
+        if self.condition != expected:
+            dose = "unknown" if self.dose_mg_per_kg is None else f"{self.dose_mg_per_kg} mg/kg"
+            raise ValueError(f"condition: {self.condition} with {self.substance} at {dose}, expected {expected}")
+        return self
 
 
 # SQLite type per python type

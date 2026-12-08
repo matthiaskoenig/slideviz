@@ -60,14 +60,13 @@ ORDER_SQL = "ORDER BY species, substance, dose_mg_per_kg, animal_id, stain, scen
 
 # One row per serial block; a block's slides share these fields, MAX picks the one a slide carries
 BLOCK_SQL = """
-SELECT directory, serial_block, species, substance, dose_mg_per_kg, animal_id,
-       MAX(case_id) AS case_id, MAX(lobes) AS lobes, MAX(condition) AS condition, MAX(diet) AS diet,
-       MAX(diet_weeks) AS diet_weeks
+SELECT directory, serial_block, study, species, condition, substance, dose_mg_per_kg, animal_id,
+       MAX(case_id) AS case_id, MAX(lobe) AS lobe, MAX(diet) AS diet, MAX(diet_weeks) AS diet_weeks
 FROM slides
 """
 BLOCK_GROUP_SQL = """
 GROUP BY directory, serial_block
-ORDER BY species, substance, dose_mg_per_kg, condition, diet_weeks, animal_id, serial_block
+ORDER BY study, species, condition != 'control', condition, dose_mg_per_kg, diet_weeks, animal_id, lobe, serial_block
 """
 
 # the stain that every other one is registered to, so it goes in first and untransformed
@@ -186,12 +185,10 @@ LOBULES_SUFFIX = "_lobules.npz"
 BORDERS_NAME = "lobule borders (from CYP2E1)"
 BORDER_COLOURS = Colormap([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]], interpolation="zero", name="lobule borders")
 
-# Filter label to the column it restricts; a filter shows only when the listed slides hold a value for it
-FILTERS = {"Species": "species", "Condition": "condition", "Stain": "stain", "Dose": "dose_mg_per_kg",
-           "Lobe": "lobes"}
-
-# The column's type, so a filter value is compared as what the column stores
-FILTER_TYPES = {"species": str, "condition": str, "stain": str, "dose_mg_per_kg": int, "lobes": str}
+# Filter label to the column it restricts, top to bottom; each offers the values left by the picks above it.
+# Has stain lists the blocks holding a slide of that stain; a block loads with all its stains
+FILTERS = {"Study": "study", "Species": "species", "Condition": "condition", "Dose (mg/kg)": "dose_mg_per_kg",
+           "Lobe": "lobe", "Has stain": "stain"}
 
 ANY = "All"
 
@@ -231,11 +228,21 @@ def _column(name: str) -> str:
     return name
 
 
+def filter_text(column: str, value) -> str:
+    """How a filter value is written in its box: stains by name, lobes with the word lobe, the rest as stored."""
+    if column == "stain":
+        return stain_name(value)
+    if column == "lobe":
+        return f"lobe {value}"
+    return str(value)
+
+
 def condition_text(row) -> str:
-    """A block's study condition: the diet and its weeks for a special diet, else the condition, else empty."""
+    """A block's condition, with the diet and its weeks for a special diet."""
     if row["diet"] and row["diet"] != "standard":
-        return f"{row['diet']} {row['diet_weeks']} wk" if row["diet_weeks"] is not None else row["diet"]
-    return row["condition"] or ""
+        weeks = f" {row['diet_weeks']} wk" if row["diet_weeks"] is not None else ""
+        return f"{row['condition']}, {row['diet']}{weeks}"
+    return row["condition"]
 
 
 def block_part(row) -> str:
@@ -243,13 +250,18 @@ def block_part(row) -> str:
     return row["serial_block"].removeprefix(f"{row['animal_id']}_") if row["case_id"] else ""
 
 
+def dose_text(row) -> str:
+    """A block's dose in mg/kg, unknown for a treated block without one, empty without a substance."""
+    if row["substance"] is None:
+        return ""
+    return f"{row['dose_mg_per_kg']} mg/kg" if row["dose_mg_per_kg"] is not None else "dose unknown"
+
+
 def block_title(row) -> str:
-    """A block as species, substance, dose, condition, animal, case and lobe, each where the slides carry one."""
-    dose = row["dose_mg_per_kg"]
-    head = " ".join(part for part in (row["species"], row["substance"]) if part)
+    """A block as species, condition, dose, animal, case and lobe, each where the slides carry one."""
     animal = " ".join(part for part in (row["animal_id"], block_part(row)) if part)
-    return ", ".join(part for part in (head, f"{dose} mg/kg" if dose is not None else "", condition_text(row),
-                                       animal, row["lobes"] or "") if part)
+    lobe = filter_text("lobe", row["lobe"]) if row["lobe"] else ""
+    return ", ".join(part for part in (row["species"], condition_text(row), dose_text(row), animal, lobe) if part)
 
 
 def turned(angle: float):
@@ -446,18 +458,9 @@ class SlideList(QWidget):
         self.boxes = {}
         filters = QFormLayout()
         self.filters = filters
-        # with several data folders, a box picks one; it lists each folder by its name
-        self.folder = None
-        if self.directories and len(self.directories) > 1:
-            self.folder = QComboBox()
-            self.folder.addItem(ANY, None)
-            for directory in self.directories:
-                self.folder.addItem(Path(directory).name, directory)
-            self.folder.currentIndexChanged.connect(self._folder_changed)
-            filters.addRow("Folder", self.folder)
         for label, column in FILTERS.items():
             box = QComboBox()
-            box.currentTextChanged.connect(self.refresh)  # re-query on every change
+            box.currentIndexChanged.connect(self._filter_changed)  # re-offer the other boxes, then re-query
             self.boxes[column] = box
             filters.addRow(label, box)
 
@@ -556,46 +559,42 @@ class SlideList(QWidget):
         self.refresh()
 
     def _fill_boxes(self) -> None:
-        """Offer the values the index holds, scoped to the listed directory."""
-        scope, params = self._scope()
-        where = f"WHERE {scope[0]}" if scope else ""
+        """Offer in each box, top to bottom, the values left by the picks above it, keeping a pick still offered."""
         for column, box in self.boxes.items():
-            # scoped to the widget's directory, as the list is
-            values = query(
-                f"SELECT DISTINCT {_column(column)} FROM slides {where} ORDER BY 1",
-                tuple(params),
-            )
+            picked = box.currentData()
+            where, params = self._where(above=column)
+            values = [row[0] for row in query(
+                f"SELECT DISTINCT {_column(column)} FROM slides {where} ORDER BY 1", params) if row[0] is not None]
             box.blockSignals(True)  # silent during the refill; refresh() runs once after
             box.clear()
-            box.addItem(ANY)
-            box.addItems([str(row[0]) for row in values if row[0] is not None])
-            box.setCurrentIndex(0)
+            box.addItem(ANY, None)
+            for value in values:
+                box.addItem(filter_text(column, value), value)
+            box.setCurrentIndex(max(box.findData(picked), 0) if picked is not None else 0)
             box.blockSignals(False)
-            # a filter without values in the listed slides, such as Lobe on the mouse APAP set, stays out of sight
-            self.filters.setRowVisible(box, box.count() > 1)
+            # a box with nothing to offer hides; a pick changes only the boxes below it, so none above it moves
+            self.filters.setRowVisible(box, bool(values))
 
     def _scope(self) -> tuple[list[str], list]:
-        """The collection clause: the folder picked, else the listed folders; empty when the widget lists everything."""
-        picked = self.folder.currentData() if self.folder is not None else None
-        if picked is not None:
-            return ["directory = ?"], [picked]
+        """The collection clause: the listed folders; empty when the widget lists everything."""
         if self.directories is None:
             return [], []
         return [f"directory IN ({', '.join('?' * len(self.directories))})"], list(self.directories)
 
-    def _folder_changed(self) -> None:
-        """Offer the picked folder's values in the filter boxes and list its blocks."""
+    def _filter_changed(self) -> None:
+        """Offer the boxes the values left by the picks above them and list the blocks."""
         self._fill_boxes()
         self.refresh()
 
-    def _where(self) -> tuple[str, tuple]:
-        """Build the WHERE clause from the collection and the active filters."""
+    def _where(self, above: str | None = None) -> tuple[str, tuple]:
+        """The WHERE clause from the collection and the picks, only those of the boxes above column `above` if given."""
         clauses, params = self._scope()
         for column, box in self.boxes.items():
-            if box.currentText() != ANY:
+            if column == above:
+                break
+            if box.currentData() is not None:
                 clauses.append(f"{_column(column)} = ?")
-                # cast to the column's type, as the box holds text
-                params.append(FILTER_TYPES[column](box.currentText()))
+                params.append(box.currentData())
         return ("WHERE " + " AND ".join(clauses) if clauses else "", tuple(params))
 
     def refresh(self) -> None:
@@ -649,10 +648,9 @@ class SlideList(QWidget):
 
     @staticmethod
     def _label(row) -> str:
-        """One list entry per block: species, substance, dose, condition, animal, case and lobe, each where present."""
-        dose = row["dose_mg_per_kg"]
-        parts = [row["substance"] or "", f"{dose:>3} mg/kg" if dose is not None else "", condition_text(row),
-                 " ".join(part for part in (row["animal_id"], block_part(row)) if part), row["lobes"] or ""]
+        """One list entry per block: species, condition, dose, animal, case and lobe, each where present."""
+        parts = [condition_text(row), dose_text(row), " ".join(part for part in (row["animal_id"], block_part(row)) if part),
+                 filter_text("lobe", row["lobe"]) if row["lobe"] else ""]
         return f"{row['species']:<6} " + "  ".join(part for part in parts if part)
 
     def _show_info(self) -> None:
@@ -667,8 +665,13 @@ class SlideList(QWidget):
             self.info.setText("")
             return
 
-        lines = [f"<b>{block_title(self._block_row(directory, block))}</b>"]
-        grades = {sidecar.grade_lab for sidecar in map(self._sidecar, slides) if sidecar is not None and sidecar.grade_lab}
+        block_row = self._block_row(directory, block)
+        lines = [f"<b>{block_title(block_row)}</b>", f"study: {block_row['study']}",
+                 f"folder: {'/'.join(Path(directory).parts[-2:])}"]
+        sidecars = [sidecar for sidecar in map(self._sidecar, slides) if sidecar is not None]
+        pieces = {sidecar.pieces_lab for sidecar in sidecars if sidecar.pieces_lab}
+        lines.extend(f"pieces on the section (lab label): {label}" for label in sorted(pieces))
+        grades = {sidecar.grade_lab for sidecar in sidecars if sidecar.grade_lab}
         lines.extend(f"lab grade: {grade}" for grade in sorted(grades))
         named = set(map(self._named_reference, slides))
         for row in slides:

@@ -24,7 +24,7 @@ from rich.progress import (
     TimeElapsedColumn,
 )
 
-from slideviz.data.catalog import build, default_db
+from slideviz.data.catalog import build, default_db, index_is_stale
 from slideviz.log import setup
 from slideviz.settings import settings
 
@@ -63,6 +63,8 @@ def main() -> None:
 
     if args.no_reindex and not default_db().exists():
         parser.error(f"no index at {default_db()}: run without --no-reindex first")
+    if args.no_reindex and index_is_stale():
+        parser.error(f"the index at {default_db()} was built by older code: run once without --no-reindex")
 
     if not args.no_reindex:
         if not args.data:
@@ -75,11 +77,13 @@ def main() -> None:
                    TimeElapsedColumn())
         with Progress(*columns, console=console) as bar:
             for folder in args.data:
-                # no total until the folder listing is done, so the bar pulses until then
-                task = bar.add_task(f"indexing {folder}", total=None)
+                # the folder by its last two parts keeps the line short; no total until the listing is done, so the
+                # bar pulses until then
+                name = "/".join(folder.resolve().parts[-2:])
+                task = bar.add_task(f"indexing {name}", total=None)
                 count = build(folder, progress=lambda done, total, task=task: bar.update(
                     task, completed=done, total=total))  # rebuild first, so the list matches disk
-                log.info("indexed %d records from %s", count, folder)
+                bar.update(task, description=f"{name}: {count} slides")
 
     # tiles are fetched off the UI thread, for this session only
     os.environ.setdefault("NAPARI_ASYNC", "1")
