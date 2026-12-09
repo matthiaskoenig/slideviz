@@ -390,8 +390,10 @@ def class_layer(path: Path, animal: str, reference: str, what: str, colours: lis
         offset = tuple(float(v) for v in stored["offset_um"])
     rgba = [(0.0, 0.0, 0.0, 0.0)] + [(r / 255, g / 255, b / 255, 1.0) for r, g, b in colours]
     colormap = Colormap(rgba, controls=np.linspace(0, 1, len(rgba) + 1).tolist(), interpolation="zero", name=what)
+    # class k lands in the middle of colour k's step; on a step edge vispy's float32 lookup shows colour k - 1
+    limits = (-0.5, len(rgba) - 0.5)
     # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
-    return Image(classes, name=layer_name(animal, what), colormap=colormap, contrast_limits=(0, len(rgba)),
+    return Image(classes, name=layer_name(animal, what), colormap=colormap, contrast_limits=limits,
                  scale=(um, um), translate=offset, units="um", interpolation2d="nearest", opacity=CLASS_OPACITY,
                  blending="translucent_no_depth", visible=False)
 
