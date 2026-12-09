@@ -859,20 +859,20 @@ class SlideList(QWidget):
             log.warning("unreadable flattening fields %s: %s", path, exc)
             return None
 
-    def _show(self, opened: dict) -> bool:
-        """Add an opened slide's layers; False when napari rejects them."""
+    def _show(self, opened: dict, visible: bool) -> bool:
+        """Add an opened slide's layers, shown or hidden; False when napari rejects them."""
         row = opened["row"]
         try:
             self._add_stain(row, opened["pyramids"], opened["name"], opened["shown_um"],
-                            opened["affine"])
+                            opened["affine"], visible)
         except (RuntimeError, ValueError, KeyError) as exc:
             log.exception("could not show %s", opened["name"])
             self.status.setText(f"{opened['name']}: {type(exc).__name__}: {exc}")
             return False
         return True
 
-    def _add_stain(self, row, pyramids: dict, name: str, pixel_size_um: float, affine) -> None:
-        """Add one stain as an RGB layer, placed by `affine` when given."""
+    def _add_stain(self, row, pyramids: dict, name: str, pixel_size_um: float, affine, visible: bool) -> None:
+        """Add one stain as an RGB layer, placed by `affine` when given, shown or hidden."""
         self.viewer.add_image(
             self._levels_for(pyramids),
             name=name,
@@ -883,6 +883,7 @@ class SlideList(QWidget):
             affine=affine,
             opacity=0.7,
             blending="additive",  # so the stains show through each other
+            visible=visible,  # napari fetches no pixels for a hidden layer until it is switched on
             # keep the unmasked pyramids, so the toggles can swap the layer's data without opening the slide again
             metadata=dict(pyramids),
         )
@@ -1148,7 +1149,8 @@ class SlideList(QWidget):
             state["done"] += 1
             if isinstance(opened, Exception):
                 self.status.setText(f"{slide_path(row).name}: {type(opened).__name__}: {opened}")
-            elif self._show(opened):
+            # only the first slide that opens is shown: the reference, which is the H&E when the block has one
+            elif self._show(opened, visible=state["reference_um"] is None):
                 if state["reference_um"] is None:
                     state["reference_um"] = opened["pixel_size_um"]
                 elif not opened["registered"]:
