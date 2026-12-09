@@ -1,7 +1,7 @@
 """Run a set of slides named <dose>mg_<animal>_<lobe>_<stain>.<format> through the pipeline, every step in order.
 
-    uv run slideviz-run <folder> --study "Jena mouse APAP" --species mouse --substance apap [--dose-unknown 999] \
-        [--lobes rl=1,cl=2,lll=3,rml=4] --out <run folder> [--check]
+    uv run slideviz-run <folder> --study "Jena mouse APAP" --species mouse --substance apap [--hours-after-dose 20] \
+        [--lobes lll=LLL,ml=ML,rl=RL,cl=CL] [--dose-unknown 999] --out <run folder> [--check]
 
 Writes into <out> only. A rerun into the same <out> skips the work already done.
 1. Slide list: every file name and header under <folder> (subfolders too), one row per animal and lobe with the stains
@@ -51,7 +51,9 @@ from slideviz import log
 from slideviz.analysis.outline import grade
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import DEFAULT_REFERENCE, block_references
-from slideviz.data.schema import Condition, Modality, Slide, Species, Stain
+from slideviz.data.schema import Condition, Modality, Slide, Species, Stain, lobe_rank
+from slideviz.io.crop import SUFFIX as CROP_SUFFIX
+from slideviz.io.crop import read_crop
 from slideviz.io.reader import BACKENDS, slide_info, suffix_of
 
 logger = logging.getLogger(__name__)
@@ -152,13 +154,19 @@ def read_header(row: dict) -> dict:
     return {"pixel_size_um": size, "width": info.width, "height": info.height, "scenes": info.n_scenes}
 
 
+def corrected(row: dict) -> str | None:
+    """Why a lobe slide's animal differs from its lab file's name, as its crop file states; None for other files."""
+    return read_crop(row["path"]).get("animal_id_corrected") if row["suffix"] == CROP_SUFFIX else None
+
+
 def sidecar(r: dict, args: argparse.Namespace) -> dict:
     """The slide's sidecar without empty fields, checked against the Slide model."""
     dose = None if r["dose_mg_per_kg"] == args.dose_unknown else r["dose_mg_per_kg"]
     car = {"file": r["stem"] + r["suffix"], "study": args.study, "species": args.species,
            "condition": "control" if dose == 0 else args.substance.upper(), "substance": args.substance,
-           "dose_mg_per_kg": dose, "animal_id": r["animal"], "stain": r["stain"],
-           "modality": args.modality, "serial_block": r["block"], "original_name": r["original_name"],
+           "dose_mg_per_kg": dose, "hours_after_dose": args.hours_after_dose, "animal_id": r["animal"],
+           "animal_id_corrected": corrected(r), "stain": r["stain"], "modality": args.modality,
+           "serial_block": r["block"], "original_name": r["original_name"],
            "lobe": args.lobes.get(r["lobe"], r["lobe"]), "pixel_size_um": r["pixel_size_um"],
            "source_path": r["source_path"]}
     car = {k: v for k, v in car.items() if v is not None}
@@ -232,7 +240,10 @@ def main() -> None:
                         help="the dose in the names that stands for an unknown dose, e.g. 999; its sidecars carry none")
     parser.add_argument("--lobes", type=lambda text: dict(pair.split("=", 1) for pair in text.split(",")), default={},
                         help="the lobe written into the sidecars per lobe token of the names, comma-separated "
-                             "token=lobe pairs, e.g. rl=1,cl=2,lll=3,rml=4; tokens not listed are written as they are")
+                             "token=lobe pairs, e.g. lll=LLL,ml=ML,rl=RL,cl=CL; tokens not listed are written as "
+                             "they are")
+    parser.add_argument("--hours-after-dose", type=float, default=None,
+                        help="hours from dosing to sampling, written into every sidecar, e.g. 20")
     parser.add_argument("--modality", default=Modality.BRIGHTFIELD.value, choices=[m.value for m in Modality])
     parser.add_argument("--out", type=Path, required=True, help="run folder; nothing is written anywhere else")
     parser.add_argument("--workers", type=int, default=8, help="headers read at once")
@@ -340,7 +351,7 @@ def results(ok: list[dict], out: Path) -> None:
     rows = []
     for block, slides in sorted(blocks.items()):
         row = {"dose_mg_per_kg": slides[0]["dose_mg_per_kg"], "animal": slides[0]["animal"],
-               "lobe": slides[0]["lobe"], "block": block, "tissue_mm2": None, "necrotic_pct": None}
+               "lobe": slides[0]["sidecar"]["lobe"], "block": block, "tissue_mm2": None, "necrotic_pct": None}
         for s in sorted(slides, key=lambda s: STAINS.index(s["stain"])):
             if s["stain"] == Stain.HE.value:
                 if s["stem"] in necrotic:
@@ -355,6 +366,7 @@ def results(ok: list[dict], out: Path) -> None:
             row[f"{s['stain']}_positive_pct"] = measured.get(s["stem"], {}).get("positive_pct")
             row[f"{s['stain']}_positive_surviving_pct"] = measured.get(s["stem"], {}).get("positive_surviving_pct")
         rows.append(row)
+    rows.sort(key=lambda row: (row["dose_mg_per_kg"], row["animal"], lobe_rank(row["lobe"])))
     columns = list(dict.fromkeys(key for row in rows for key in row))
     with (out / "results.tsv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, columns, delimiter="\t", lineterminator="\n")
@@ -372,7 +384,7 @@ def figure(rows: list[dict], out: Path) -> None:
     import matplotlib.pyplot as plt
 
     doses = sorted({r["dose_mg_per_kg"] for r in rows})
-    lobes = sorted({r["lobe"] for r in rows})
+    lobes = sorted({r["lobe"] for r in rows}, key=lobe_rank)
     stains = [k.removesuffix("_positive_pct") for k in rows[0] if k.endswith("_positive_pct")] if rows else []
     necrotic = ("necrotic_pct", "necrotic share of tissue (%)")
     panels = [(*necrotic, "dose"), (*necrotic, "lobe"),

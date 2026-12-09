@@ -132,6 +132,15 @@ class Registration(BaseModel):
         return shape
 
 
+# liver lobes in the order of the Jena lab's sample sheet (A left lateral, B median, C right, D caudate)
+LOBE_ORDER = ("LLL", "ML", "RL", "CL")
+
+
+def lobe_rank(lobe: str) -> tuple[int, str]:
+    """Sort key of a lobe name: LOBE_ORDER first, any other name after them alphabetically."""
+    return (LOBE_ORDER.index(lobe), "") if lobe in LOBE_ORDER else (len(LOBE_ORDER), lobe)
+
+
 class Slide(BaseModel):
     """One sidecar. Multi-scene files carry a scenes list and index one row per entry."""
 
@@ -143,6 +152,7 @@ class Slide(BaseModel):
     condition: Condition | None = None  # required unless the slide is excluded
     substance: Name | None = None  # the treatment, e.g. apap; rat slides carry none
     dose_mg_per_kg: int | None = Field(default=None, ge=0)  # None without a substance, or where the dose is unknown
+    hours_after_dose: float | None = Field(default=None, ge=0)  # dosing to sampling, e.g. 20 (Jena), controls alike
     animal_id: Name
     stain: Stain
     modality: Modality
@@ -156,7 +166,7 @@ class Slide(BaseModel):
     # why animal_id differs from the scanner's name, e.g. a lab labelling swap
     animal_id_corrected: str | None = None
     case_id: str | None = None
-    lobe: Name | None = None  # the one liver lobe a lobe slide shows, e.g. 1 to 4 until the lab names them
+    lobe: Name | None = None  # the one liver lobe a lobe slide shows, e.g. LLL, ML, RL or CL
     pieces_lab: str | None = None  # the lab's label of the pieces on the section, as written, e.g. LLL, RML, RSL, ICL
     antibody_dilution: str | None = None
     staining_run: str | None = None

@@ -51,7 +51,7 @@ from slideviz.analysis.tissue import mask_from_level, pick_level
 from slideviz.analysis.warp import load_field, nonrigid_levels
 from slideviz.data.catalog import query, slide_path
 from slideviz.data.registration import find_sidecar, napari_affine
-from slideviz.data.schema import Registration, Slide
+from slideviz.data.schema import LOBE_ORDER, Registration, Slide, lobe_rank
 from slideviz.io.reader import open_slide
 from slideviz.settings import settings
 
@@ -64,9 +64,13 @@ SELECT directory, serial_block, study, species, condition, substance, dose_mg_pe
        MAX(case_id) AS case_id, MAX(lobe) AS lobe, MAX(diet) AS diet, MAX(diet_weeks) AS diet_weeks
 FROM slides
 """
-BLOCK_GROUP_SQL = """
+# lobes in LOBE_ORDER, then any other lobe by name
+LOBE_RANK_SQL = ("CASE lobe " + " ".join(f"WHEN '{name}' THEN {i}" for i, name in enumerate(LOBE_ORDER))
+                 + f" ELSE {len(LOBE_ORDER)} END")
+BLOCK_GROUP_SQL = f"""
 GROUP BY directory, serial_block
-ORDER BY study, species, condition != 'control', condition, dose_mg_per_kg, diet_weeks, animal_id, lobe, serial_block
+ORDER BY study, species, condition != 'control', condition, dose_mg_per_kg, diet_weeks, animal_id, {LOBE_RANK_SQL},
+         lobe, serial_block
 """
 
 # the stain that every other one is registered to, so it goes in first and untransformed
@@ -567,6 +571,8 @@ class SlideList(QWidget):
             where, params = self._where(above=column)
             values = [row[0] for row in query(
                 f"SELECT DISTINCT {_column(column)} FROM slides {where} ORDER BY 1", params) if row[0] is not None]
+            if column == "lobe":
+                values.sort(key=lobe_rank)
             box.blockSignals(True)  # silent during the refill; refresh() runs once after
             box.clear()
             box.addItem(ANY, None)
