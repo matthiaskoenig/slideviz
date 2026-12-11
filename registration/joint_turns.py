@@ -18,8 +18,9 @@ A block with one stain keeps its angle: no pair term, and the stored angle score
 stored full-resolution matrix's: atan2(m10, m00) on x/y with y down, degrees in (-180, 180], positive clockwise on
 screen; the sweep turns (row, col) masks, so matrix angle = minus sweep angle.
 
-Reads a finished rigid run and changes none of its files; writes <out>/<block>.json, <out>/<block>.npz (curves) and
-<out>/joint.tsv, <out> by default <run>/joint. Runs in the slideviz venv:
+registration/pipeline.py calls run_block on each block after its rigid step and refits the turned stains. Run alone,
+this file reads a finished rigid run and changes none of its files; writes <out>/<block>.json, <out>/<block>.npz
+(curves) and <out>/joint.tsv, <out> by default <run>/joint. Runs in the slideviz venv:
 
     uv run python registration/joint_turns.py /data/michelle/jena/jena_lobes_2026-12-09/run/registration --workers 32
 """
@@ -28,8 +29,9 @@ from __future__ import annotations
 
 import os
 
-for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
-    os.environ.setdefault(_name, "1")
+if __name__ == "__main__":  # imported, the caller's environment stays as it is
+    for _name in ("OMP_NUM_THREADS", "OPENBLAS_NUM_THREADS", "MKL_NUM_THREADS"):
+        os.environ.setdefault(_name, "1")
 
 import argparse
 import json
@@ -303,26 +305,32 @@ def matrix_angle(matrix) -> float:
     return wrap(math.degrees(math.atan2(matrix[1][0], matrix[0][0])))
 
 
+def block_data(run: Path, reference: str, slides: list[str]) -> dict:
+    """One block of a rigid run for run_block: the reference first, then the stains, with each pair's link paths and rigid results."""
+    data: dict = {"reference": reference, "paths": {}, "stored": {}, "anchored": {}, "outline_dice": {}}
+    for slide in slides:
+        entry = json.loads((run / "rigid" / slide / "transforms.json").read_text())["slides"][slide]
+        links = {p.name.split(".")[0]: p for p in (run / "rigid" / slide / "pair").iterdir()}
+        data["paths"].setdefault(reference, links[reference])
+        data["paths"][slide] = links[slide]
+        data["stored"][slide] = matrix_angle(entry["matrix"])
+        data["anchored"][slide] = "anchor_dice" in entry
+        data["outline_dice"][slide] = float(entry["outline_dice"])
+    return data
+
+
 def read_run(run: Path) -> dict[str, dict]:
-    """Per block of a finished rigid run: the reference first, then the stains, with each pair's link paths and rigid results."""
+    """Per block of a finished rigid run, its block_data."""
     record = json.loads((run / "pipeline.json").read_text())
-    blocks: dict[str, dict] = {}
+    members: dict[str, tuple[str, list[str]]] = {}
     for row in record["slides"]:
         if "failed" in row:
             continue
-        slide, reference = row["slide"], row["reference"]
-        entry = json.loads((run / "rigid" / slide / "transforms.json").read_text())["slides"][slide]
-        pair = run / "rigid" / slide / "pair"
-        links = {p.name.split(".")[0]: p for p in pair.iterdir()}
-        block = blocks.setdefault(row["block"], {"reference": reference, "paths": {reference: links[reference]},
-                                                 "stored": {}, "anchored": {}, "outline_dice": {}})
-        if block["reference"] != reference:
-            raise ValueError(f"{row['block']}: two references, {block['reference']} and {reference}")
-        block["paths"][slide] = links[slide]
-        block["stored"][slide] = matrix_angle(entry["matrix"])
-        block["anchored"][slide] = "anchor_dice" in entry
-        block["outline_dice"][slide] = float(entry["outline_dice"])
-    return blocks
+        reference, slides = members.setdefault(row["block"], (row["reference"], []))
+        if reference != row["reference"]:
+            raise ValueError(f"{row['block']}: two references, {reference} and {row['reference']}")
+        slides.append(row["slide"])
+    return {block: block_data(run, reference, slides) for block, (reference, slides) in members.items()}
 
 
 def run_block(job: tuple[str, dict, Path]) -> list[dict]:

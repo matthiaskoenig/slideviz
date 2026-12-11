@@ -1,10 +1,14 @@
-"""Register serial blocks with one method: outline rigid, then DeepFlow non-rigid.
+"""Register serial blocks with one method: outline rigid, a joint pick of each block's turns, then DeepFlow non-rigid.
 
 Blocks come from the sidecars in --slides: the slides sharing a serial_block are one
 block, its reference is its slide of the first --reference stain it holds (default he, the
 H&E), and every other slide not marked excluded is registered onto it and graded by its
 outline Dice. A block with none of those stains, several slides of the first one it holds,
 or nothing else is reported and skipped.
+After the rigid step of every stain of a block, joint_turns.py picks the block's turns
+together (each stain against the reference and against the other stains); a stain it turns
+is fitted again from that turn (outline_register.py --angle), and the non-rigid step runs on
+the final matrices. A block with one stain keeps its turn.
 A slide file no sidecar names, or a sidecar without serial_block or stain, is reported,
 the rest is registered, and the run exits 1, as it does when nothing was registered.
 Pairs posed on one piece (outline_register.py) are listed at the end for a check by eye.
@@ -29,16 +33,18 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import multiprocessing
 import shutil
 import socket
 import subprocess
 import sys
 import time
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ProcessPoolExecutor, ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
+from joint_turns import KEEP_DEG, MARGIN, W_REF, block_data, run_block
 from nonrigid_register import GRID_UM, code_version
 from outline_register import POSE_EDGE_PX, REFINE_EDGES_PX
 
@@ -67,6 +73,10 @@ RIGID_METHOD = (f"outline rigid (slideviz): rotation sweep of the tissue outline
                 f"scale held at 1 in um")
 ANCHOR_METHOD = ("whole outline failed the check, so posed on its best-fitting piece (piece Dice "
                  "{:.4f}) and refined on the whole slide; the pair rests on serial_block alone")
+JOINT_METHOD = (f"turn chosen with the block's other stains (joint_turns.py: each stain's outline Dice onto the "
+                f"reference weighted {W_REF:g} plus every stain pair's, a change needs {MARGIN:g} more, a pick within "
+                f"{KEEP_DEG:g} deg keeps the rigid turn); the outline started at that turn and refined")
+JOINT_CONTEXT = multiprocessing.get_context("spawn")
 
 
 def check_geometry(matrix, expected_scale: float = 1.0) -> str | None:
@@ -173,14 +183,17 @@ def prepare(reference: str, slide: str, sidecars: dict[str, dict], source: Path,
         (run / "slides" / f"{name}.json").write_text(json.dumps(data, indent=2) + "\n")
 
 
-def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code: str) -> dict:
-    """Outline-register one slide onto the reference and write the matrix into its sidecar copy."""
+def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code: str,
+          angle: float | None = None) -> dict:
+    """Outline-register one slide onto the reference, from `angle` (matrix degrees) when given, and write the matrix into its sidecar copy."""
     out = run / "rigid" / slide
     for stale in [out / "transforms.json", out / "outline_error.csv",
                   *out.glob("*_overlap.png")]:
         stale.unlink(missing_ok=True)  # would read as this run's result
-    run_script(SLIDEVIZ_PYTHON, ["outline_register.py", str(out / "pair"), str(out),
-                                 "--reference", pair_name(reference, sidecars)], out / "log.txt")
+    command = ["outline_register.py", str(out / "pair"), str(out), "--reference", pair_name(reference, sidecars)]
+    if angle is not None:
+        command.append(f"--angle={angle}")
+    run_script(SLIDEVIZ_PYTHON, command, out / ("log.txt" if angle is None else "log_joint.txt"))
 
     registrations = from_valis_run(out, method=RIGID_METHOD, code=code)
     if list(registrations) != [slide]:
@@ -195,6 +208,8 @@ def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code
     if "anchor_dice" in entry:
         anchor = {"anchor_dice": round(entry["anchor_dice"], 4)}
         registration.method = f"{RIGID_METHOD}; {ANCHOR_METHOD.format(anchor['anchor_dice'])}"
+    if angle is not None:
+        registration.method = f"{RIGID_METHOD}; {JOINT_METHOD}"
     write_to_sidecars(registrations, run / "slides")
 
     matrix = np.array(registration.matrix)
@@ -238,30 +253,73 @@ def set_aside(names: list[str], run: Path, into: str = "failed") -> None:
                 shutil.move(path, run / into / path.name)
 
 
-def register_slide(reference: str, slide: str, sidecars: dict[str, dict], source: Path,
-                   run: Path, code: str, grid_um: float) -> dict:
-    """Both steps for one slide of a block, as one row of the run record."""
+def attempt(row: dict, run: Path, step, *args) -> None:
+    """One step of a slide not failed yet, its results and seconds into its row; a failure is recorded there and its copies set aside."""
+    if "failed" in row:
+        return
     start = time.time()
-    row = {"block": sidecars[slide]["serial_block"], "slide": slide, "reference": reference}
     try:
-        prepare(reference, slide, sidecars, source, run)
-        row.update(rigid(reference, slide, sidecars, run, code))
-        row.update(nonrigid(slide, run, grid_um))
+        row.update(step(*args))
     except Exception as exc:  # noqa: BLE001, any failure is this slide's, recorded in its row
         row["failed"] = f"{type(exc).__name__}: {exc}"
-        set_aside([slide], run)
-    row.update(code=code, finished=now(), seconds=round(time.time() - start))
-    print(f"{slide} {'error: ' + row['failed'] if 'failed' in row else row['grade']}  ({row['seconds']} s)",
-          flush=True)
-    return row
+        set_aside([row["slide"]], run)
+    finally:
+        row["seconds"] = row.get("seconds", 0) + round(time.time() - start)
+
+
+def first_rigid(reference: str, slide: str, sidecars: dict[str, dict], source: Path, run: Path,
+                code: str) -> dict:
+    """Link and copy the pair, then its rigid step."""
+    prepare(reference, slide, sidecars, source, run)
+    return rigid(reference, slide, sidecars, run, code)
+
+
+def refit(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code: str, angle: float,
+          row: dict) -> dict:
+    """The rigid step again from the joint pick's angle; the angle before it as joint_from_deg."""
+    before = row["angle_deg"]
+    row.pop("anchor_dice", None)
+    return {**rigid(reference, slide, sidecars, run, code, angle), "joint_from_deg": before}
+
+
+def joint_pick(block: str, reference: str, rows: list[dict], run: Path) -> dict[str, float]:
+    """The joint pick of one block's turns from its rigid results, in a process of its own; slide -> matrix angle of each stain it turns."""
+    slides = [row["slide"] for row in rows if "failed" not in row]
+    if not slides:
+        return {}
+    out = run / "joint"
+    out.mkdir(exist_ok=True)
+    with ProcessPoolExecutor(max_workers=1, mp_context=JOINT_CONTEXT) as pool:
+        picked = pool.submit(run_block, (block, block_data(run, reference, slides), out)).result()
+    return {row["slide"]: row["joint_deg"] for row in picked if row["changed"]}
 
 
 def register_block(sidecars: dict[str, dict], source: Path, run: Path, code: str,
                    grid_um: float, order: list[str]) -> list[dict]:
-    """Every slide of one block onto its reference, as rows of the run record."""
+    """Every slide of one block onto its reference: rigid, the joint pick of the block's turns, non-rigid; rows of the run record."""
     reference = reference_of({name: data["stain"] for name, data in sidecars.items()}, order)
-    rows = [register_slide(reference, slide, sidecars, source, run, code, grid_um)
-            for slide in sorted(sidecars) if slide != reference]
+    block = sidecars[reference]["serial_block"]
+    rows = []
+    for slide in sorted(sidecars):
+        if slide != reference:
+            row = {"block": block, "slide": slide, "reference": reference}
+            attempt(row, run, first_rigid, reference, slide, sidecars, source, run, code)
+            rows.append(row)
+    try:
+        turned = joint_pick(block, reference, rows, run)
+    except Exception as exc:  # noqa: BLE001, the block keeps its rigid turns, the failure recorded in its rows
+        turned = {}
+        for row in rows:
+            row["joint_failed"] = f"{type(exc).__name__}: {exc}"
+    for row in rows:
+        slide = row["slide"]
+        if slide in turned:
+            attempt(row, run, refit, reference, slide, sidecars, run, code, turned[slide], row)
+        attempt(row, run, nonrigid, slide, run, grid_um)
+        row.update(code=code, finished=now())
+        turn = f", turned by the joint pick from {row['joint_from_deg']:.1f}" if "joint_from_deg" in row else ""
+        print(f"{slide} {'error: ' + row['failed'] if 'failed' in row else row['grade'] + turn}  "
+              f"({row['seconds']} s)", flush=True)
     if all("failed" in row for row in rows):
         set_aside([reference], run)
     return rows
@@ -276,6 +334,7 @@ def write_record(run: Path, this_run: dict, rows: list[dict]) -> None:
             if row["block"] not in blocks and row["slide"] not in this_run["excluded"]]
     path.write_text(json.dumps({
         "rigid_method": RIGID_METHOD,
+        "joint_method": JOINT_METHOD,
         "nonrigid_input": NONRIGID_INPUT,
         "runs": [*record["runs"], this_run],
         # rows of runs from before the per-slide record, one per block
@@ -371,6 +430,8 @@ def main() -> None:
             print(f"{row['slide']:{width}s} error: {row['failed']}")
             continue
         marker = f"  anchored, piece {row['anchor_dice']:.4f}" if "anchor_dice" in row else ""
+        if "joint_from_deg" in row:
+            marker += f"  turned by the joint pick from {row['joint_from_deg']:.1f}"
         print(f"{row['slide']:{width}s} {row['angle_deg']:9.2f} {row['scale']:7.4f} "
               f"{row['outline_dice']:7.4f} {row['grade']:>9s} {row['median_um']:6.1f} µm "
               f"{row['p95_um']:5.1f} µm{marker}")
@@ -382,11 +443,14 @@ def main() -> None:
         print("posed on one piece, so check by eye that each pair belongs together:")
         for slide in anchored:
             print(f"  {run / 'rigid' / slide / f'{slide}_overlap.png'}")
+    joint_failed = sorted({row["block"] for row in rows if "joint_failed" in row})
+    if joint_failed:
+        print(f"joint pick failed, rigid turns kept: {', '.join(joint_failed)}")
     if skipped:
         print(f"skipped, see above: {', '.join(skipped)}")
     if in_no_block:
         print(f"in no block, see above: {', '.join(in_no_block)}")
-    if not rows or failed or in_no_block or "code_after" in this_run:
+    if not rows or failed or in_no_block or joint_failed or "code_after" in this_run:
         sys.exit(1)
 
 
