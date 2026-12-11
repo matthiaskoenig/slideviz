@@ -14,11 +14,17 @@ refine runs on the whole slide as for every pair, and every pair is written with
 rats fit each other at piece Dice up to 0.95 as well, so an anchored pair's identity rests
 on serial_block from the sorting alone.
 
+With --angle (one moving slide only) the pose starts at that matrix angle instead of the
+sweep's pick or a piece: the whole outline turned to it and placed by its centre, then the
+same refine; joint_turns.py gives the angle. The matrix angle is atan2(m10, m00) of the x/y
+matrix with y down, positive clockwise on screen; the sweep turns (row, col) masks, so it
+is minus the sweep angle.
+
 Runs in the slideviz venv and reads every format slideviz.io.reader knows. Writes
 transforms.json, the schema slideviz.data.registration.from_valis_run reads, and
 outline_error.csv.
 
-    uv run python registration/outline_register.py <slides_dir> <out_dir> --reference <name>
+    uv run python registration/outline_register.py <slides_dir> <out_dir> --reference <name> [--angle <deg>]
 """
 
 from __future__ import annotations
@@ -277,6 +283,8 @@ def main() -> None:
     parser.add_argument("slide_dir", type=Path)
     parser.add_argument("out_dir", type=Path)
     parser.add_argument("--reference", required=True, help="the fixed slide's filename")
+    parser.add_argument("--angle", type=float,
+                        help="start the one moving slide at this matrix angle in degrees, not the sweep's pick")
     args = parser.parse_args()
 
     from slideviz.io.reader import BACKENDS, suffix_of
@@ -287,6 +295,8 @@ def main() -> None:
     moving_slides = [p for p in slides if p != reference]
     if not reference.exists() or not moving_slides:
         sys.exit(f"need a reference and at least one moving slide in {args.slide_dir}")
+    if args.angle is not None and len(moving_slides) != 1:
+        sys.exit(f"--angle needs exactly one moving slide in {args.slide_dir}, found {len(moving_slides)}")
 
     print(f"reference: {reference.name}")
     entries, scores, dices = {}, {}, {}
@@ -306,7 +316,11 @@ def main() -> None:
         for note in report.notes:
             print(f"    ! {note}")
         anchor = None
-        if not report.ok:
+        if args.angle is not None:
+            matrix, start_dice = align(fixed_mask, moving_mask, fixed_mask.shape, moving_mask.shape,
+                                       angle=-args.angle)
+            print(f"  given angle {args.angle:.2f} deg: outline dice {start_dice:.4f}, placed by the outline centre")
+        elif not report.ok:
             anchor = pose_from_piece(fixed_mask, moving_mask)
             if anchor is None:
                 print("  no piece fits, so the whole-outline pose stays")
@@ -364,6 +378,8 @@ def main() -> None:
             "area_ratio": report.area_ratio,
             "sharpness": report.sharpness,
         }
+        if args.angle is not None:
+            entries[name]["start_angle_deg"] = args.angle
         if anchor is not None:
             entries[name]["anchor_dice"] = mask_dice(fixed_piece, moving_piece, matrix)
             print(f"  final anchor piece dice {entries[name]['anchor_dice']:.4f}")
