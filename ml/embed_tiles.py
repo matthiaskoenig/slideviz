@@ -192,8 +192,8 @@ def main() -> None:
         "tiles_per_animal": {
             a: sum(1 for r in rows if r["animal"] == a) for a in manifest["animals"]
         },
-        "label": "necrosis",
-        "label_is_fraction": True,
+        "label": manifest.get("label", "necrosis"),
+        "label_is_fraction": manifest.get("label_is_fraction", True),
         "input_px": INPUT_PX,
         "transform": f"resize {INPUT_PX}x{INPUT_PX} bicubic, no crop",
         "normalize": {"mean": list(config["mean"]), "std": list(config["std"])},
