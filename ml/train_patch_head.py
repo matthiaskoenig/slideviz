@@ -6,8 +6,11 @@
 The encoder describes every 2.7 um patch of a tile (patches.npy); the head is train_necrosis.py's logistic
 regression fitted on those descriptions with patch_labels.py's labels, one necrosis call per patch. Each
 animal's head is fitted on all other animals, its cutoff chosen on those by the tile head's rule (each one
-left out in turn, lowest mean area error). Training uses a fixed random sample of --per-tile tissue patches
-per tile; then every patch of every training tile is scored by the head fitted without its animal.
+left out in turn, lowest mean area error). With --cutoff-from others, each animal's cutoff is the one with the
+lowest mean area error over the other animals, each scored by the head fitted without it, for a label carried by
+fewer than three animals; those heads saw the animal, so its own results carry that leak. Training uses a fixed
+random sample of --per-tile tissue patches per tile; then every patch of every training tile is scored by the head
+fitted without its animal.
 """
 
 from __future__ import annotations
@@ -109,6 +112,9 @@ def main() -> None:
     parser.add_argument("--per-tile", type=int, default=PER_TILE)
     parser.add_argument("--workers", type=int, default=1)
     parser.add_argument("--threads", type=int, default=THREADS)
+    parser.add_argument("--cutoff-from", choices=("inner", "others"), default="inner",
+                        help="inner: on heads fitted without the held-out animal and each other animal in turn; "
+                             "others: on the other animals, each scored by the head fitted without it")
     args = parser.parse_args()
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit(f"{args.out} is not empty, which a running or finished run leaves; give a new --out")
@@ -132,7 +138,8 @@ def main() -> None:
     print(f"=== {n_sample:,} patches sampled, {args.per_tile} per tile ===", flush=True)
 
     # the head without animals a and b checks the cutoff for a held out (on b) and for b held out (on a)
-    jobs = [(args.out, pair, args.threads) for pair in combinations(names, 2)]
+    inner_rule = args.cutoff_from == "inner"
+    jobs = [(args.out, pair, args.threads) for pair in combinations(names, 2)] if inner_rule else []
     jobs += [(args.out, (a,), args.threads) for a in names]
     inner: dict[str, dict[str, list[float]]] = {a: {} for a in names}
     final: dict[str, dict] = {}
@@ -151,7 +158,8 @@ def main() -> None:
                                        shape=labels.shape)
     folds = []
     for a in names:
-        mean = np.mean([inner[a][b] for b in names if b != a], axis=0)  # over animals first
+        source = inner[a] if inner_rule else {b: final[b]["errors"][b] for b in names}
+        mean = np.mean([source[b] for b in names if b != a], axis=0)  # over animals first
         cutoff = float(CUTOFFS[int(np.argmin(mean))])
         head = final[a]
         tiles = np.flatnonzero(animals == a)
@@ -212,9 +220,14 @@ def main() -> None:
         "head": "LogisticRegression on standardised patch descriptions, as train_necrosis.py on tiles",
         "class_weight": CLASS_WEIGHT,
         "max_iter": MAX_ITER,
-        "split": f"leave one animal out; the cutoff chosen on the {len(names) - 1} training animals, each left out in turn",
-        "cutoff_objective": ("mean absolute area error over the inner animals, on their sampled tissue patches, "
-                             "each weighted by its tile's tissue patches over those sampled"),
+        "label": label_meta.get("label", "necrosis"),
+        "cutoff_from": args.cutoff_from,
+        "split": (f"leave one animal out; the cutoff chosen on the {len(names) - 1} training animals, each left out in turn"
+                  if inner_rule else f"leave one animal out; the cutoff chosen on the other {len(names) - 1} "
+                  "animals, each scored by the head fitted without it (heads that saw the held-out animal)"),
+        "cutoff_objective": (f"mean absolute area error over the {'inner' if inner_rule else 'other'} animals, on "
+                             "their sampled tissue patches, each weighted by its tile's tissue patches over those "
+                             "sampled"),
         "cutoff_grid": [float(c) for c in CUTOFFS],
         "sample": {"per_tile": args.per_tile, "seed": SEED, "n_patches": n_sample,
                    "rule": f"random patches with at least {TISSUE} tissue; trained on those labelled 0 or 1"},
