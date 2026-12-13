@@ -36,7 +36,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 
 import numpy as np
-from export_field_tiles import STRIDE_UM, export_field, he_slide
+from export_field_tiles import STRIDE_UM, TILE_TOLERANCE, export_field, he_slide
 from necrosis_lumen import slide_lumen
 from patch_labels import GRID, HALF, LEFT_OUT, STORED, patch_weights
 from scipy.ndimage import distance_transform_edt
@@ -314,7 +314,7 @@ def main() -> None:
             "input": "the whole tile resized to the encoder input, no crop, as embed_tiles.py does",
             "level": sorted({p["level"] for p in parts}),
             "size_px": sorted(written_px),  # the tile images as written, which predict_slide_patches.py compares
-            "um_per_px": {r["slide"]: next(iter(written)) for r in rows},
+            "um_per_px": {r["slide"]: geometry[r["field"]]["written_um_per_px"] for r in rows},
             "cut": {"level_size_px": sorted({p["size_px"] for p in parts}),
                     "written_um_per_px": sorted(written)},
         },
@@ -330,8 +330,8 @@ def main() -> None:
             "slides": str(args.slides),
         },
     }
-    if len(written) != 1 or len(written_px) != 1:
-        raise SystemExit(f"fields cut at different pixel sizes {sorted(written)} or edges {sorted(written_px)}")
+    if len(written_px) != 1 or max(written) / min(written) - 1 > TILE_TOLERANCE:
+        raise SystemExit(f"fields cut at pixel sizes {sorted(written)} or edges {sorted(written_px)}")
     (labels_dir / "patch_labels_meta.json").write_text(json.dumps(meta, indent=1) + "\n")
     print(f"{len(rows):,} tiles from {len(fields)} fields of {len(animals)} animals to {args.out}; "
           f"{meta['counts']}", flush=True)
