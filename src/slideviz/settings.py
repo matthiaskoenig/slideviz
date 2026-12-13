@@ -1,4 +1,4 @@
-"""Data, index, prediction, mesh and stain reference paths from SLIDEVIZ_* variables or a .env in the working directory.
+"""Data, index, prediction and stain reference paths from SLIDEVIZ_* variables or a .env in the working directory.
 
     export SLIDEVIZ_DATA=/path/to/slides
 """
@@ -20,8 +20,6 @@ class Settings(BaseSettings):
     db: Path = Path(user_cache_dir("slideviz")) / "slides.db"
     # per-slide model output, added as layers when a block that has some is opened
     predictions: Path | None = None
-    # the retired gmsh meshes per animal (mesh/fields.py up to 98b30a7), added as layers when its block is opened
-    meshes: Path | None = None
     # stain reference from stain_stats.py; slides are matched onto its target when found
     stain_reference: Path | None = None
 
@@ -31,13 +29,6 @@ class Settings(BaseSettings):
             return self.predictions
         data = data or self.data
         return data / "predictions" if data else None
-
-    def meshes_dir(self, data: Path | None = None) -> Path | None:
-        """The mesh directory, falling back to the one beside `data` (default the data directory)."""
-        if self.meshes is not None:
-            return self.meshes
-        data = data or self.data
-        return data / "meshes" if data else None
 
     def stain_reference_file(self, data: Path | None = None) -> Path | None:
         """The stain reference, falling back to the conventional name beside `data` (default the data directory)."""

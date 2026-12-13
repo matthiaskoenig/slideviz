@@ -4,7 +4,7 @@
     uv run slideviz-view --data /path/to/slides
     uv run slideviz-view --data /path/to/mouse /path/to/rat /path/to/species
 
-Several data folders share one slide list; each slide's predictions, meshes and stain reference are found beside its
+Several data folders share one slide list; each slide's predictions and stain reference are found beside its
 own folder.
 """
 

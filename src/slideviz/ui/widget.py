@@ -6,7 +6,7 @@ import json
 import logging
 from pathlib import Path
 
-from napari.layers import Image, Surface, Vectors
+from napari.layers import Image
 from napari.qt.threading import thread_worker
 from napari.utils.colormaps import Colormap
 from qtpy.QtCore import Qt, QTimer
@@ -28,7 +28,6 @@ from qtpy.QtWidgets import (
 )
 
 from slideviz.analysis.dab import (
-    POSITION_SCALE,
     STEP_ALPHA,
     STEP_OPACITY,
     STEP_RGB,
@@ -125,29 +124,8 @@ STEP_COLOURS = Colormap(
     name="dab gradient",
 )
 
-# the output of the retired gmsh meshes in the mesh directory (mesh/fields.py and mesh/build_mesh.py of slideviz up to
-# 98b30a7; slidesim meshes the polygons since), per mesh: the corners, triangles and values, with its record (.json)
-# and the view file (named edges) beside it
-MESH_FIELDS = "_fields.npz"
-MESH_VIEW = "_view.npz"
-
-# CYP2E1 on a mesh, clear at the low end to the top step's gold; vispy colours each corner and blends the colours
-# across a triangle, which equals the colour of the blended value on a straight ramp
-MESH_CYP2E1 = Colormap(
-    [[*(c / 255 for c in STEP_RGB[0]), 0.0], [*(c / 255 for c in STEP_RGB[-1]), 1.0]],
-    name="mesh cyp2e1",
-)
-MESH_LINE_RGB = (90 / 255, 90 / 255, 90 / 255)  # triangle sides, as in the mesh pictures
-MESH_LINE_PX = 1  # the wireframe width is in screen pixels
-
-# the edge tags of those meshes: vessel wall, section edge, cut side, necrosis border, coloured as in the mesh pictures
-MESH_EDGE_RGB = {11: (30, 90, 220), 12: (240, 140, 0), 13: (60, 160, 60), 14: (0, 0, 0)}
-# napari draws a vector's width in data units (um), so the width is reset to this many screen pixels on every zoom
-MESH_EDGE_PX = 2
-MESH_EDGES = "slideviz_mesh_edges"  # metadata key of a mesh's named edge layer
-
 # a flat view needs no depth test; with one, layers on the same plane can hide each other's lines
-MESH_BLENDING = "translucent_no_depth"
+FLAT_BLENDING = "translucent_no_depth"
 
 # spt_viewer_layers.py output beside the predictions, per H&E slide, on the CYP2E1 readout's grid: per lobule position
 # the SPT simulated necrosis (0 to SIMULATED_SCALE for 0 to 1) and the pattern-6 CYP2E1 (the healthy CYP2E1 of
@@ -315,34 +293,6 @@ def registration_lines(registration: Registration) -> list[str]:
     return lines
 
 
-def mesh_layers(fields_path: Path, animal: str) -> list:
-    """One stored mesh as layers: CYP2E1 at the corners with the triangle sides, necrotic triangles, named edges."""
-    import numpy as np
-
-    record = json.loads(fields_path.with_suffix(".json").read_text())
-    size = record["mesh"]["size_um"]
-    mesh = f"mesh {record['mesh']['variant']} {size['small']:g}-{size['large']:g} um"
-    with np.load(fields_path) as stored:
-        corners = stored["corner_xy_um"][:, ::-1]  # (x, y) to napari's (row, col), um in the H&E frame
-        triangles, cyp2e1, necrotic = stored["triangle_corners"], stored["cyp2e1_corners"], stored["necrotic"]
-    with np.load(fields_path.with_name(fields_path.name.removesuffix(MESH_FIELDS) + MESH_VIEW)) as stored:
-        points, edges, tags = stored["points_um"][:, ::-1], stored["edges"], stored["edge_tag"]
-    shown = {"units": "um", "blending": MESH_BLENDING}
-    return [
-        Surface((corners, triangles, cyp2e1), name=layer_name(animal, NAME_SEPARATOR.join([mesh, "CYP2E1"])),
-                colormap=MESH_CYP2E1, contrast_limits=(0, POSITION_SCALE), opacity=STEP_OPACITY,
-                wireframe={"visible": True, "color": MESH_LINE_RGB, "width": MESH_LINE_PX}, **shown),
-        Surface((corners, triangles[necrotic], np.ones(len(corners))),
-                name=layer_name(animal, NAME_SEPARATOR.join([mesh, NECROSIS_NAME])),
-                colormap=CALL_LOOK["colormap"], contrast_limits=CALL_LOOK["contrast_limits"],
-                opacity=CALL_LOOK["opacity"], **shown),
-        Vectors(np.stack([points[edges[:, 0]], points[edges[:, 1]] - points[edges[:, 0]]], axis=1),
-                name=layer_name(animal, NAME_SEPARATOR.join([mesh, "edges"])), vector_style="line",
-                edge_color=np.array([MESH_EDGE_RGB[int(t)] for t in tags]) / 255, opacity=1.0,
-                metadata={MESH_EDGES: True}, **shown),
-    ]
-
-
 def lobule_borders(path: Path, animal: str, sha256: str | None) -> Image:
     """The stored lobule borders of one slide as a layer of black lines, on its H&E partner's grid."""
     import numpy as np
@@ -355,7 +305,7 @@ def lobule_borders(path: Path, animal: str, sha256: str | None) -> Image:
     # border pixel (r, c) is centred at offset + (r, c) * um in the H&E frame
     return Image(border, name=layer_name(animal, BORDERS_NAME), colormap=BORDER_COLOURS, contrast_limits=(0, 1),
                  scale=(um, um), translate=(offset, offset), units="um", interpolation2d="nearest",
-                 blending=MESH_BLENDING)
+                 blending=FLAT_BLENDING)
 
 
 def attention_layer(path: Path, animal: str, reference: str) -> Image:
@@ -542,7 +492,6 @@ class SlideList(QWidget):
         for control in (left, self.angle, right, self.angle_shown):
             turn.addWidget(control)
         self.viewer.layers.events.inserted.connect(self._place_new)
-        self.viewer.camera.events.zoom.connect(self._fit_mesh_edges)
 
         layout = QVBoxLayout(self)  # passing self installs it as this widget's layout
         layout.addLayout(filters)
@@ -1094,32 +1043,6 @@ class SlideList(QWidget):
             self.viewer.add_layer(layer)
             layer.visible = False
 
-    def _load_meshes(self, animal: str, data: str) -> None:
-        """Add each mesh stored for the animal beside its data folder, in the H&E frame, edges at a fixed width."""
-        directory = settings.meshes_dir(Path(data))
-        if directory is None or not directory.is_dir():
-            return
-        for path in sorted(directory.glob(f"{animal}_*{MESH_FIELDS}")):
-            try:
-                layers = mesh_layers(path, animal)
-            except (OSError, ValueError, KeyError) as exc:
-                log.exception("could not load mesh %s", path)
-                self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
-                continue
-            for layer in layers:
-                # under async slicing (view.py) napari slices a Surface or Vectors layer only when it is added
-                # visible; one added hidden stays empty when switched on
-                self.viewer.add_layer(layer)
-                layer.visible = False
-        self._fit_mesh_edges()
-
-    def _fit_mesh_edges(self, event=None) -> None:
-        """Set every mesh edge layer's width to MESH_EDGE_PX screen pixels; the camera zoom is screen pixels per um."""
-        width = MESH_EDGE_PX / self.viewer.camera.zoom
-        for layer in self.viewer.layers:
-            if MESH_EDGES in layer.metadata:
-                layer.edge_width = width
-
     @thread_worker
     def _open_block(self, slides: list):
         """Open a block's slides in order, yielding (row, opened or error) for each."""
@@ -1176,7 +1099,6 @@ class SlideList(QWidget):
             self._load_readouts(slides)
             self._load_lobules(slides)
             self._load_simulated(slides)
-            self._load_meshes(animal, directory)
             self._load_classes(state["he"])
             self._load_attention(slides)
             self._load_necrosis(animal, state["he"])

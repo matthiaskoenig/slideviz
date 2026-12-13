@@ -85,7 +85,7 @@ def summary(layers: dict, um: float) -> dict:
 def main() -> None:
     """Write the mesh inputs of one block and print their summary."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--he", type=Path, required=True, help="the block's H&E OME-TIFF")
+    parser.add_argument("--he", type=Path, required=True, help="the block's H&E slide, any format the reader opens")
     parser.add_argument("--lumen", type=Path, required=True, help="necrosis_lumen.py file of that H&E")
     parser.add_argument("--necrosis", type=Path, required=True, help="necrosis_slides.py call map of that H&E")
     parser.add_argument("--cyp2e1", type=Path, required=True, help="cyp2e1_readout.py map on that H&E")

@@ -60,7 +60,7 @@ def save_layers(path: Path, land: zonation.Landscape, port: zonation.Portality, 
     """The map file: the landscape on its own grid, and the position and lumen classes on the working grid.
 
     The working grid is the H&E level the slide was measured on, so its pixel (0, 0) is centred at the origin of
-    the H&E frame, as in mesh_inputs.frame(). Position is NaN outside the section outline.
+    the H&E frame, as in frame() of mesh/edges.py. Position is NaN outside the section outline.
     """
     np.savez_compressed(
         path, landscape=np.where(land.solid, land.field, np.nan).astype(np.float32),
