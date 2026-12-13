@@ -2,7 +2,7 @@
 
     uv run python scripts/field_patch_labels.py --slides <dir of the slides and their sidecars> \
         --fields <fields.tsv> --export <CVAT for images 1.1 zip> --label pre-necrosis --out <new dir> \
-        [--necrosis-label necrosis --lumen] \
+        [--necrosis-label necrosis --lumen --label-wins] \
         [--tile-um 75 --target-um-per-px 0.5 --tile-um-per-px 0.4421 --stride-um 15 --band-um 3]
 
 fields.tsv holds one row per field: field, slide (sidecar stem), level (0), r0_level, c0_level (the frame's top-left
@@ -20,7 +20,8 @@ patch_inside.npy, patch_known.npy, patch_distance_um.npy, patch_labels_tiles.txt
 tissue inside its masks, else 1 when at least HALF is tissue inside --label's masks, 0 when the patch lies wholly
 inside the frame, is at least HALF tissue and its centre lies more than --band-um from every mask pixel of both
 labels, -1 otherwise; with the shares and patch_distance_any_um.npy beside it. --lumen counts vessel lumina
-(necrosis_lumen.py's rule on the whole slide) out of the tissue. Without both the files are as before.
+(necrosis_lumen.py's rule on the whole slide) out of the tissue. --label-wins takes --label's masks out of the
+--necrosis-label masks first, so a pixel painted with both counts as --label. Without these the files are as before.
 """
 
 from __future__ import annotations
@@ -172,6 +173,8 @@ def main() -> None:
     parser.add_argument("--label", required=True, help="the CVAT label the head learns")
     parser.add_argument("--necrosis-label", help="a second CVAT label, ranked above --label in patch_classes.npy")
     parser.add_argument("--lumen", action="store_true", help="vessel lumina are not tissue")
+    parser.add_argument("--label-wins", action="store_true",
+                        help="a pixel inside both labels' masks counts as --label (with --necrosis-label)")
     parser.add_argument("--out", type=Path, required=True, help="a new or empty folder")
     parser.add_argument("--tile-um", type=float, default=TILE_UM)
     parser.add_argument("--target-um-per-px", type=float, default=TARGET_UM_PER_PX)
@@ -186,8 +189,13 @@ def main() -> None:
         fields = list(csv.DictReader(handle, delimiter="\t"))
     if args.necrosis_label == args.label:
         raise SystemExit("--necrosis-label names the same label as --label")
+    if args.label_wins and not args.necrosis_label:
+        raise SystemExit("--label-wins needs --necrosis-label")
     masks = frame_masks(args.export, args.label)
     necrosis = frame_masks(args.export, args.necrosis_label) if args.necrosis_label else {}
+    overlap = {name: int((masks[name] & drawn).sum()) for name, drawn in necrosis.items()}
+    if args.label_wins:
+        necrosis = {name: drawn & ~masks[name] for name, drawn in necrosis.items()}
     rows, geometry, parts = [], {}, []
     for field in fields:
         name = f"{field['field']}.png"
@@ -218,6 +226,8 @@ def main() -> None:
                                     "frame_px": size, "frame_um": frame_um, "mask_px": int(masks[name].sum())}
         if args.necrosis_label:
             geometry[field["field"]]["necrosis_mask_px"] = int(necrosis[name].sum())
+        if args.label_wins:
+            geometry[field["field"]]["overlap_px_to_label"] = overlap[name]
     if not rows:
         raise SystemExit("no tile holds enough tissue")
 
@@ -288,6 +298,10 @@ def main() -> None:
             "counts": {names[k]: int((all_classes == k).sum()) for k in names},
             "counts_per_animal": {a: {names[k]: c.get(k, 0) for k in names} for a, c in by_animal.items()},
         }
+        if args.label_wins:
+            classes["label_wins"] = (f"{args.label}'s masks taken out of the {args.necrosis_label} masks before the "
+                                     f"shares: a pixel inside both counts as {args.label}; pixels per field in "
+                                     f"geometry overlap_px_to_label")
         files["patch_classes.npy"] = "int8, tiles x row x col, the classes rule"
         files["patch_inside_tissue.npy"] = f"float16, share of the patch that is tissue inside the {args.label} masks"
         files["patch_inside_necrosis.npy"] = f"float16, share of the patch inside the {args.necrosis_label} masks"
