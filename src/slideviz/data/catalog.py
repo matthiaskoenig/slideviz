@@ -21,6 +21,7 @@ from pathlib import Path
 
 from pydantic import ValidationError
 
+from slideviz.data.provenance import check_layers
 from slideviz.data.schema import COLUMNS, DERIVED, REQUIRED, Slide, create_table_sql
 from slideviz.log import setup
 from slideviz.settings import settings
@@ -181,6 +182,8 @@ def main() -> None:
     parser.add_argument("--sql", help="run a query against the index and print the rows")
     parser.add_argument("--check", action="store_true",
                         help="validate the sidecars without building the index")
+    parser.add_argument("--layers", action="store_true",
+                        help="with --check: every listed layer file exists and matches its sha256")
     parser.add_argument("--schema", action="store_true",
                         help="print the sidecar JSON Schema and exit")
     parser.add_argument("-v", "--verbose", action="store_true", help="log at debug level")
@@ -205,6 +208,13 @@ def main() -> None:
         records = read_sidecars(args.directory)
         check(records)
         log.info("%d records valid", len(records))
+        if args.layers:
+            problems = [p for path in sidecar_paths(args.directory.resolve()) for p in check_layers(path)]
+            for problem in problems:
+                log.error("  %s", problem)
+            log.info("layers: %d problems", len(problems))
+            if problems:
+                raise SystemExit(1)
         return
 
     db = args.db or default_db()

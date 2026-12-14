@@ -172,6 +172,10 @@ def measure(job: tuple) -> dict:
         "necrosis_map": row["necrosis_map"],
         "map": f"position between the window's low (0) and high ({POSITION_SCALE}) DAB, {NO_TISSUE} outside the tissue",
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
+        "writer": "scripts/cyp2e1_readout.py",
+        # the field the slide was warped with and the H&E's necrosis map that splits the readout
+        "parents": {"nonrigid": registration.nonrigid.sha256}
+        | ({"necrosis_map": sha256(calls)} if calls is not None else {}),
         **provenance,
     }
     np.savez_compressed(out / row["map"], position=position, um_per_px=um_per_px,

@@ -24,8 +24,9 @@ Writes into <out> only. A rerun into the same <out> skips the work already done.
 5. Results: results.tsv, one row per dose, animal and lobe (tissue, necrotic share, each stain's grade and positive
    share), and results.png / results.pdf (necrotic share per dose and per lobe, each stain's positive share per dose).
 6. View: view/, every slide with its newest sidecar, the non-rigid fields and the maps (with the attention) as
-   predictions/, for slideviz-view --data <out>/view. Its links are relative, so a computer that mounts the disk
-   holding the run folder and the slides (sshfs gpu1:/data) opens it as well.
+   predictions/, for slideviz-view --data <out>/view; each sidecar lists its maps under layers (id, sha256, writer,
+   code, settings, inputs). Its links are relative, so a computer that mounts the disk holding the run folder and the
+   slides (sshfs gpu1:/data) opens it as well.
 After every step, report.html in <out> (slideviz.report): the state of each step with tables and pictures; a report
 that cannot be written is logged and the run goes on.
 """
@@ -49,9 +50,18 @@ from pathlib import Path
 
 from slideviz import log
 from slideviz.analysis.outline import grade
-from slideviz.data.provenance import code_version
+from slideviz.data.provenance import attach_layers, code_version, describe_layer
 from slideviz.data.registration import DEFAULT_REFERENCE, block_references
-from slideviz.data.schema import Condition, Modality, Slide, Species, Stain, lobe_rank
+from slideviz.data.schema import (
+    LAYER_SUFFIX,
+    Condition,
+    Modality,
+    Slide,
+    Species,
+    Stain,
+    layer_kind,
+    lobe_rank,
+)
 from slideviz.io.crop import SUFFIX as CROP_SUFFIX
 from slideviz.io.crop import read_crop
 from slideviz.io.reader import BACKENDS, slide_info, suffix_of
@@ -442,8 +452,18 @@ def view(ok: list[dict], out: Path) -> None:
              *sorted((out / "readout").glob("*_readout.npz")), *sorted((out / "readout").glob(READOUT_RECORD))]
     for path in shown:
         relink(folder / "predictions" / path.name, path)
-    logger.info("step 6, view: %d slides, %d maps and records; open with: uv run slideviz-view --data %s",
-                len(ok), len(shown), folder)
+    # a map named <stem><ending> goes into the layers of sidecar <stem>, with its checksum, writer and inputs
+    stems, layers = {r["stem"] for r in ok}, {}
+    for path in shown:
+        kind = layer_kind(path.name)
+        stem = path.name.removesuffix(LAYER_SUFFIX[kind]) if kind else None
+        if stem in stems:
+            layers.setdefault(stem, []).append(describe_layer(folder / "predictions" / path.name, folder))
+    for stem, listed in layers.items():
+        attach_layers(folder / f"{stem}.json", listed)
+    logger.info("step 6, view: %d slides, %d maps and records, %d layers in %d sidecars; open with: "
+                "uv run slideviz-view --data %s", len(ok), len(shown), sum(map(len, layers.values())), len(layers),
+                folder)
 
 
 def gpu_devices(limit: int | None) -> list[int]:

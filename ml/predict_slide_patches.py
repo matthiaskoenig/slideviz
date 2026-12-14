@@ -408,8 +408,8 @@ def main() -> None:
     cutoff = cutoffs[0]
     reference = args.stain_reference if caches is None else tile_reference(
         caches, found, slide, args.stain_reference, folder_reference)
+    heads_sha256 = sha256(args.heads / "heads.npz")
     if folder:
-        heads_sha256 = sha256(args.heads / "heads.npz")
         if heads_sha256 != results["files"]["heads.npz"]:
             raise SystemExit(f"{args.heads / 'heads.npz'} differs from the sha256 in model.json")
         check = {"heads_sha256": heads_sha256}
@@ -507,6 +507,8 @@ def main() -> None:
     meta = {
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
         "code": code_version(Path(__file__).name),
+        "writer": "ml/predict_slide_patches.py",
+        "parents": {"model": heads_sha256},  # the heads file the scores come from
         "animal": animal,  # the training animal; None outside training
         "slide": slide,
         "head": head,
@@ -549,7 +551,8 @@ def main() -> None:
     um = geometry["um_per_px"]
     codes = attention_codes(mean_map(attention_total, count), factor)
     attention_meta = {
-        "written": meta["written"], "code": meta["code"], "slide": slide,
+        "written": meta["written"], "code": meta["code"], "writer": meta["writer"], "parents": meta["parents"],
+        "slide": slide,
         "what": "last-block attention of the summary token to each patch, mean over heads, times the number of "
                 "patches (1 = even); per level pixel the mean over the tiles covering it; stored as the mean over "
                 "factor x factor level pixels, log2 as uint8 codes 1 to 255 over log2_range, 0 where no tile covers",

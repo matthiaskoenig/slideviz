@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from datetime import date, datetime
 from enum import StrEnum
-from typing import Annotated
+from typing import Annotated, Any
 
 import numpy as np
 from pydantic import (
@@ -141,6 +141,85 @@ def lobe_rank(lobe: str) -> tuple[int, str]:
     return (LOBE_ORDER.index(lobe), "") if lobe in LOBE_ORDER else (len(LOBE_ORDER), lobe)
 
 
+class LayerKind(StrEnum):
+    """What a map computed from a slide shows, one kind per file name ending."""
+
+    NECROSIS_MAP = "necrosis_map"  # scripts/necrosis_slides.py call maps, the necrosis map is call_E
+    NECROSIS_SCORE = "necrosis_score"  # scripts/necrosis_slides.py edge-snapped score
+    PRENECROSIS_MAP = "prenecrosis_map"  # scripts/necrosis_slides.py pre-necrosis call call_P, where call_E is 0
+    PRENECROSIS_SCORE = "prenecrosis_score"  # scripts/necrosis_slides.py edge-snapped pre-necrosis score
+    PATCH_MAP = "patch_map"  # ml/predict_slide_patches.py mean patch score per stage, the call maps' input
+    ATTENTION = "attention"  # ml/predict_slide_patches.py encoder attention, same pass as the patch map
+    DAB_READOUT = "dab_readout"  # scripts/cyp2e1_readout.py gradient of a DAB slide (CYP2E1, CYP1A2, HMGB1, GS, ...)
+    LOBULES = "lobules"  # scripts/zonation_layers.py landscape and lobule borders of a CYP2E1 slide
+    SIMULATED_NECROSIS = "simulated_necrosis"  # SPT simulation layers on the CYP2E1 readout's grid
+    FAT_MAP = "fat_map"  # steatosis readout classes, macro and micro fat
+    NECROSIS_LABEL = "necrosis_label"  # her checked necrosis label
+    NOT_LIVER = "not_liver"  # tissue the liver check marks as not liver
+    LUMEN = "lumen"  # scripts/necrosis_lumen.py lumen mask, named by the animal
+
+
+# file name ending per kind: a layer of slide <stem> is <stem><ending> (a lumen mask: <animal><ending>)
+LAYER_SUFFIX = {
+    LayerKind.NECROSIS_MAP: "_necrosis.npz",
+    LayerKind.NECROSIS_SCORE: "_necrosis_score.npz",
+    LayerKind.PRENECROSIS_MAP: "_prenecrosis.npz",
+    LayerKind.PRENECROSIS_SCORE: "_prenecrosis_score.npz",
+    LayerKind.PATCH_MAP: "_patch_slide.npz",
+    LayerKind.ATTENTION: "_attention.npz",
+    LayerKind.DAB_READOUT: "_readout.npz",
+    LayerKind.LOBULES: "_lobules.npz",
+    LayerKind.SIMULATED_NECROSIS: "_simulated_necrosis.npz",
+    LayerKind.FAT_MAP: "_steatosis_view.npz",
+    LayerKind.NECROSIS_LABEL: "_necrosis_label.npz",
+    LayerKind.NOT_LIVER: "_not_liver.npz",
+    LayerKind.LUMEN: "_lumen.npz",
+}
+
+# a file's id: a kind word, then the first 16 hex digits of its sha256
+LAYER_ID = r"[a-z][a-z_]*-[0-9a-f]{16}"
+# an input of a layer: a slide by its stem, or a file by its id (kinds outside LayerKind too: nonrigid, model, ...)
+ParentId = Annotated[str, Field(pattern=rf"^(slide:\S+|{LAYER_ID})$")]
+
+
+def layer_id(kind: str, sha256: str) -> str:
+    """A file's stable id from its kind and checksum, the same for every copy of the file."""
+    return f"{kind}-{sha256[:16]}"
+
+
+def layer_kind(name: str) -> LayerKind | None:
+    """The kind of a map file by its name's ending, the longest ending first; None for any other file."""
+    for kind, suffix in sorted(LAYER_SUFFIX.items(), key=lambda item: -len(item[1])):
+        if name.endswith(suffix):
+            return kind
+    return None
+
+
+class Layer(BaseModel):
+    """A map computed from the slide, stored as its own file: checksum, writer, settings and inputs."""
+
+    model_config = STRICT
+
+    id: str = Field(pattern=rf"^{LAYER_ID}$")  # layer_id(kind, sha256)
+    kind: LayerKind
+    path: Name  # relative to the sidecar's directory, e.g. predictions/<stem>_necrosis.npz
+    sha256: str = Field(pattern=r"^[0-9a-f]{64}$")  # detects a swapped, damaged or rewritten map
+    writer: Name  # the script that wrote the file, relative to the repository root where it is in the repository
+    code: Name  # git commit of the writer (code_version); unknown where neither file nor run record names one
+    written: Timestamp | None = None  # UTC
+    parameters: dict[str, Any] = Field(default_factory=dict)  # the settings the file records, by name
+    parents: list[ParentId] = Field(default_factory=list)  # what the map was computed from
+
+    @model_validator(mode="after")
+    def _id_fits(self) -> Layer:
+        """The id is the kind with the checksum's first 16 hex digits, and the path ends as the kind's files do."""
+        if self.id != layer_id(self.kind, self.sha256):
+            raise ValueError(f"id: {self.id} is not {layer_id(self.kind, self.sha256)}, the kind and checksum")
+        if not self.path.endswith(LAYER_SUFFIX[self.kind]):
+            raise ValueError(f"path: {self.path} does not end in {LAYER_SUFFIX[self.kind]}, as {self.kind} files do")
+        return self
+
+
 class Slide(BaseModel):
     """One sidecar. Multi-scene files carry a scenes list and index one row per entry."""
 
@@ -161,6 +240,7 @@ class Slide(BaseModel):
     excluded: str | None = None  # why the slide is excluded, e.g. an antibody negative control
     scenes: list[Scene] | None = None
     registration: Registration | None = None
+    layers: list[Layer] | None = None  # maps computed from this slide, the parent -> child record
 
     # Wet-lab identity; an animal can have multiple paraffin-block cases.
     # why animal_id differs from the scanner's name, e.g. a lab labelling swap
@@ -196,6 +276,8 @@ class Slide(BaseModel):
     @model_validator(mode="after")
     def _dose_fits_condition(self) -> Slide:
         """A slide in the index has a condition; with a substance, dose 0 is control and any other dose the substance."""
+        if self.hours_after_dose is not None and self.substance is None:
+            raise ValueError(f"hours_after_dose: {self.hours_after_dose} without a substance")
         if self.condition is None:
             if self.excluded is None:
                 raise ValueError("condition: none given; give one, or exclude the slide with the reason")
@@ -212,12 +294,21 @@ class Slide(BaseModel):
             raise ValueError(f"condition: {self.condition} with {self.substance} at {dose}, expected {expected}")
         return self
 
+    @model_validator(mode="after")
+    def _layers_unique(self) -> Slide:
+        """Each layer path and id occurs once in the sidecar."""
+        for field in ("path", "id"):
+            values = [getattr(layer, field) for layer in self.layers or []]
+            if twice := sorted({v for v in values if values.count(v) > 1}):
+                raise ValueError(f"layers: {field} {', '.join(twice)} listed more than once")
+        return self
+
 
 # SQLite type per python type
 SQL_TYPES = {int: "INTEGER", float: "REAL", str: "TEXT"}
 
 # Slide fields with no table column: the nested models and excluded
-NESTED = ["scenes", "registration", "excluded"]
+NESTED = ["scenes", "registration", "layers", "excluded"]
 
 # Columns the index holds: the model's fields, minus the nested ones
 COLUMNS = [name for name in Slide.model_fields if name not in NESTED]

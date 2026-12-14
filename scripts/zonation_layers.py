@@ -117,6 +117,8 @@ def measure(job: tuple) -> dict:
         "lumen_class": "uint8 on the working grid: 0 no lumen, 1 portal, 2 central, 3 other lumen",
         "low_high": f"p{LOW_PCT} and p{HIGH_PCT} of the landscape over profile tissue",
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
+        "writer": "scripts/zonation_layers.py",
+        "parents": {"nonrigid": registration.nonrigid.sha256},  # the field the slide was warped with
         **provenance,
     }
     name = f"{stem}{SUFFIX}"

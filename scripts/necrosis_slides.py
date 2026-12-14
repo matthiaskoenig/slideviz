@@ -52,7 +52,7 @@ from slideviz.analysis.tissue import (
     pyramid_factor,
 )
 from slideviz.data.provenance import code_version
-from slideviz.data.registration import read_sidecar
+from slideviz.data.registration import read_sidecar, sha256
 from slideviz.io.reader import open_slide
 
 BLOCK = 4096  # level px per side of one filtering block
@@ -181,7 +181,7 @@ def prenecrosis(stored: np.lib.npyio.NpzFile, meta: dict, record: dict, coarse: 
 
 def one_slide(job: tuple) -> dict:
     """One slide's record with the areas of the necrosis map and of the map before edge snapping; writes both call maps."""
-    path, slides, out, liver_path = job
+    path, slides, out, liver_path, version = job
     stored = np.load(path)
     meta = json.loads(str(stored["meta"]))
     slide, cutoff, origin = meta["slide"], meta["cutoff"], meta["origin_level_rc"]
@@ -208,7 +208,9 @@ def one_slide(job: tuple) -> dict:
               "um_per_px": meta["um_per_px"], "origin_level_rc": origin, "radius_px": radius, "lumen_um": lumen_um,
               "measured_px": int(measured.sum()), "tissue_mm2": round(n * (meta["um_per_px"] / 1000) ** 2, 3),
               "area_E": area["E"], "area_D": area["D"],
-              "map": {"written": meta["written"], "code": meta["code"], "file": path.name}}
+              "map": {"written": meta["written"], "code": meta["code"], "file": path.name},
+              "writer": "scripts/necrosis_slides.py", "code": version,
+              "written": datetime.now(UTC).isoformat(timespec="seconds"), "parents": {"patch_map": sha256(path)}}
     np.savez_compressed(out / f"{slide}_necrosis.npz", **maps, meta=json.dumps(record))
     stored_score = np.where(measured, np.round(np.clip(snapped_score, 0, 1) * SCORE_SCALE), CALL_NOT_MEASURED)
     np.savez_compressed(out / f"{slide}_necrosis_score.npz", score_E=stored_score.astype(np.uint8),
@@ -296,7 +298,8 @@ def main() -> None:
             check_liver(livers[slide], level)
     args.out.mkdir(parents=True, exist_ok=True)
 
-    jobs = [(p, args.slides, args.out, livers.get(headers[p][0])) for p in paths]
+    version = code_version(Path(__file__))
+    jobs = [(p, args.slides, args.out, livers.get(headers[p][0]), version) for p in paths]
     with ProcessPoolExecutor(max(1, min(args.workers, len(paths))), mp_context=get_context("spawn")) as pool:
         rows = list(pool.map(one_slide, jobs))
 
@@ -312,7 +315,7 @@ def main() -> None:
              for code, key in (("E", "area_E"), ("D", "area_D"), ("A", "area_A_tiles"))}
     record = {
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
-        "code": code_version(Path(__file__)),
+        "code": version,
         "readout": ("the necrosis map (call_E, area_E): per-patch mean score, guided filter on the H&E, "
                     "at the head's cutoff; call_D, area_D: the map before edge snapping"),
         "edge_snap": {"radius_um": NECROSIS_RADIUS_UM, "eps": NECROSIS_EPS, "block_px": BLOCK,
