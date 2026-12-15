@@ -8,6 +8,8 @@ touching along a neck narrower than twice `split_um` are split; parts under `min
 smaller bit within `attach_um` of a piece (edge to edge, at its pixel closest to a piece) takes the id of that nearest
 piece; bits farther away are free and lie in no piece. `STAIN_RULE` is the rule of every slide, reference or stain,
 called by registration/liver_call.py or converted for it, where pale, grey and overstained tissue is not saturated.
+Stained tissue is more saturated than `saturation` and, with `glass_margin` above 0, than the glass's most common
+saturation plus `glass_margin`.
 A crop's level lies in its parent's frame: µm per px from the parent's level, its pixels placed through the cut.
 
     <stem>_liver.npz (np.savez_compressed):
@@ -38,6 +40,9 @@ REGION_SUFFIX = "_region.npz"
 ROUND_PX = 2  # a level's rows and columns lie within this many px of level 0 shrunk by its factor
 SYNTHETIC_GREY = 250  # grey from this up is synthetic white outside the scan grid (the registration's tissue rule)
 BLACK = 0.25  # tissue is brighter than this in its brightest channel
+GLASS_MARGIN = 0.02  # stained tissue is at least this much more saturated than the glass
+GLASS_MAX_SATURATION = 0.2  # glass is less saturated than this
+GLASS_BIN = 0.005  # bin width of the glass saturation histogram
 FILE_KEYS = ("liver", "shape", "pieces", "meta")
 META_KEYS = ("slide", "level", "um_per_px", "level0_shape", "rule", "pieces", "free_crumbs_mm2", "writer", "code",
              "written", "parents")
@@ -50,6 +55,7 @@ class Rule:
 
     target_um: float = 8.0  # mask level: the level closest to this
     saturation: float = 0.08  # stained tissue is at least this saturated
+    glass_margin: float = GLASS_MARGIN  # above 0: and at least this much more saturated than the glass
     close_um: float = 25.0  # closing radius before holes are filled
     group_um: float = 0.0  # parts closer than this are one piece
     split_um: float = 40.0  # parts touching along a neck narrower than twice this are split
@@ -87,11 +93,33 @@ class LiverMask:
     meta: dict
 
 
-def tissue_of(rgb: np.ndarray, saturation: float = 0.08) -> np.ndarray:
-    """Stained tissue on a coarse RGB level: saturated and neither white nor black."""
+def glass_saturation(rgb: np.ndarray, sat: np.ndarray | None = None) -> float:
+    """Most common glass saturation on a coarse RGB level (scanned, at or above the Otsu grey); 0 without glass."""
+    from skimage.filters import threshold_otsu
+
+    if sat is None:
+        f = rgb.astype(np.float32) / 255
+        mx = f.max(-1)
+        sat = (mx - f.min(-1)) / np.maximum(mx, 1e-6)
+    grey = rgb[..., :3].astype(np.float32).mean(-1)
+    scanned = grey < SYNTHETIC_GREY
+    if scanned.sum() < 2 or np.ptp(grey[scanned]) == 0:
+        return 0.0
+    glass = sat[scanned & (grey >= threshold_otsu(grey[scanned])) & (sat < GLASS_MAX_SATURATION)]
+    if not glass.size:
+        return 0.0
+    bins = round(GLASS_MAX_SATURATION / GLASS_BIN)
+    hist, edges = np.histogram(glass, bins=bins, range=(0, GLASS_MAX_SATURATION))
+    return float(edges[np.argmax(hist)] + GLASS_BIN / 2)
+
+
+def tissue_of(rgb: np.ndarray, saturation: float = 0.08, glass_margin: float = GLASS_MARGIN) -> np.ndarray:
+    """Stained tissue on a coarse RGB level: saturated, above the glass by `glass_margin`, neither white nor black."""
     f = rgb.astype(np.float32) / 255
     mx, mn = f.max(-1), f.min(-1)
     sat = (mx - mn) / np.maximum(mx, 1e-6)
+    if glass_margin > 0:
+        saturation = max(saturation, glass_saturation(rgb, sat) + glass_margin)
     return (sat > saturation) & (mx > BLACK) & (mn < 0.92)
 
 
@@ -252,7 +280,7 @@ def slide_pieces(path: Path, rule: Rule = Rule(), scene: int = 0, keep_rgb: bool
     to_level0, (w0, wl) = level_frame(Path(path), level, shapes)
     um = info.pixel_size_um * w0 / wl
     rgb = np.asarray(levels[level][..., :3].compute(scheduler="synchronous"))
-    tissue = tissue_of(rgb, rule.saturation)
+    tissue = tissue_of(rgb, rule.saturation, rule.glass_margin)
     if rule.grey_open_um > 0:
         tissue |= grey_tissue(rgb, um, rule.grey_open_um)
     if rule.black_um > 0:
