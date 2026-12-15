@@ -262,6 +262,8 @@ def check_liver(path: Path, level: int) -> None:
         keys, liver_meta = set(stored.files), json.loads(str(stored["meta"]))
     if not {"liver", "shape"} <= keys:
         raise SystemExit(f"{path}: needs liver and shape, holds {sorted(keys)}")
+    if "down" not in liver_meta:
+        raise SystemExit(f"{path}: meta holds no down; --liver takes masks with meta slide, level and down")
     if int(liver_meta["down"]) != 2 ** (int(liver_meta["level"]) - level):
         raise SystemExit(f"{path}: down {liver_meta['down']} against levels {level} -> {liver_meta['level']}")
 
