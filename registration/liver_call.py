@@ -18,7 +18,7 @@ its region (glass for the landing, no shape candidate).
    shares at MIXED or more is flagged mixed and called by the larger share. A liver piece claims the reference liver
    piece it lands on most; a claimant of SECTION_SHARE or more of that piece's area holds it. A piece the overlap
    leaves undecided and landing under MIXED on reference liver is not liver when DARK_SHARE or more of its pixels are
-   black by the piece rule (label print), or when it is narrower than LINE_UM and at least LINE_RATIO times as long as
+   print (below), or when it is narrower than LINE_UM and at least LINE_RATIO times as long as
    wide (glass edges, fibres; length: the larger of its largest Feret diameter and its area over its width).
 3. Shape: undecided pieces of SMALL_MM2 or more, and pairs of them closer than UNION_UM, against every reference piece
    and every pair of reference pieces of one kind closer than UNION_UM, at SHAPE_UM per px, upright only (the upright
@@ -36,37 +36,58 @@ its region (glass for the landing, no shape candidate).
    area (it stays open); a decided claimant within the margin keeps its call and goes on the sheet as "second section
    unclear".
 5. Split: a piece called liver by overlap, with SPLIT_ON or more of it landing on reference tissue, is split pixel by
-   pixel in two cases: it lands SPLIT_SHARE or more on reference liver and on reference tissue that is not liver, or
-   SPLIT_MIN_MM2 or more of it lands on the part that is not liver of a reference liver piece. Its liver part is the
-   pixels landing on reference liver; glass and off-grid pixels take the class of the piece's nearest pixel landing on
-   reference tissue. Parts under SPLIT_MIN_MM2, then parts narrower than SPLIT_WIDTH_UM (twice the largest distance
-   from their edge), join the other class; a piece left with one class is not split. A split piece keeps its call for
-   steps 4 and 6 and is "mixed" at the end.
-6. Small pieces: an undecided piece under SMALL_MM2 landing MIXED or more on reference tissue that is not liver is not
-   liver; the others take the call of the nearest decided piece (no line or print, no small piece on other tissue;
-   the class of the nearest part of a split piece) within NEAR_UM (edge to edge). Pieces still undecided are
-   "unmatched" and stay out of the liver. A dark or line piece within NEAR_UM of the slide's liver is "unmatched"
-   instead of not liver.
+   pixel in two cases: it lands SPLIT_SHARE or more on reference liver and SPLIT_SHARE or more on reference tissue
+   that is not liver, or SPLIT_MIN_MM2 or more of it lands on the part that is not liver of a reference liver piece.
+   Its liver part is the pixels landing on reference liver; glass and off-grid pixels take the class of the piece's
+   nearest pixel landing on reference tissue. Parts under SPLIT_MIN_MM2, then parts narrower than SPLIT_WIDTH_UM (twice
+   the largest distance from their edge), join the other class; a piece left with one class is not split, and so is a
+   piece whose removed pixels land under SPLIT_EVIDENCE on reference tissue that is not liver. A split piece keeps its
+   call for steps 4 and 6 and is "mixed" at the end.
+6. Partial landing and small pieces: an undecided piece landing MIXED or more on reference liver and under MIXED on
+   reference tissue that is not liver, and no line by the measure of step 2, is liver ("partial landing"). An
+   undecided piece under SMALL_MM2 landing MIXED or more on reference tissue that is not liver is not liver; one of
+   CARD_MM2 or more landing ON_GLASS or more on glass or off the grid is "unmatched" (the nearest decided piece's call
+   as its proposal); the others take the call of the nearest decided piece (no line or print, no small piece on other
+   tissue; the class of the nearest part of a split piece) within NEAR_UM (edge to edge). Pieces still undecided are
+   "unmatched" and stay out of the liver. A thin, dark or line piece of CARD_MM2 or more within NEAR_UM of the slide's
+   liver is "unmatched" instead of not liver; an unmatched piece with DARK_SHARE or more black pixels (brown or not)
+   and no liver within NEAR_UM is not liver ("dark").
 7. Region (--within): the liver is cut to the slide's region (<stem>_region.npz, e.g. a Jena lobe's own part of its
    box). Pieces with at most 1 - REGION_CALL of their pixels in the region keep an overlap call, are not liver
    otherwise, and take no part in steps 3 to 6. The reference's pieces with at most 1 - REGION_CALL of their pixels
    in the reference's own region are left out of the reference before step 1 (glass for the landing, no shape
    candidate). Her decisions (--decisions, tab-separated, columns slide, piece, call, note) set the calls of whole
    pieces last; the region still cuts a piece she calls liver.
+8. Reference check: in every reference liver piece of SMALL_MM2 or more (own region, called), blue parts (blue minus
+   red, averaged over tissue pixels darker than GLASS_GREY with a Gaussian of BLUE_UM width, BLUE or more 8-bit levels
+   above the piece's median, opened by BLUE_OPEN_UM: haematoxylin-rich tissue on H&E such as gut mucosa or lymph
+   nodes, tissue without stain on IHC) and opaque print parts (print closed by the rule's closing radius, DARK_SHARE
+   or more print, median brightest channel at most OPAQUE), each of CARD_MM2 or more, are flagged: the reference call
+   stands, each flag is a sheet row with its outline, and each stain piece lists its liver landing on flagged parts.
+
+Print pixels are black by the piece rule (brightest channel at most BLACK) and not brown (red under blue plus BROWN):
+label print, ink and foreign material, not stain that overstains liver.
+
+Sheet (sheet.tsv, one row per piece or part of CARD_MM2 or more, its area with its attached crumbs): every removal
+from the liver by a rule other than landing on reference tissue that is not liver (thin, line and dark pieces beside
+the liver, unmatched pieces, second sections, not liver by shape, split parts leaving the liver by their nearest
+tissue or by size, region cuts landing on the reference's own liver), pieces called not liver with CARD_MM2 or more
+landing on reference liver, liver pieces kept whole with CARD_MM2 or more on reference tissue that is not liver,
+opaque print parts left in the liver, second sections unclear, flagged reference parts and slides without liver.
+Smaller pieces follow the rules above without a row; liver_call.json counts them (`left_out_small`: pieces under
+CARD_MM2 out of the liver by a rule other than landing; free crumbs; region cuts landing on the reference's own liver).
 
 Writes into --out: masks/<stem>_liver.npz (pieces.write_liver; per piece its shares, how it was decided, the matched
 reference piece or pieces and the Dice), liver_call.tsv (one row per stain piece; area_mm2 without and
 area_with_crumbs_mm2 with its attached crumbs), matches.tsv (stain piece or pieces to reference piece or pieces),
-sheet.tsv (unmatched, mixed, split, second sections, small pieces left open, dark or line pieces beside liver, small
-pieces on glass that took liver from their nearest piece, liver pieces with SPLIT_SHARE or more on reference tissue
-that is not liver, slides without liver, slides with FREE_SHARE or more of their closed tissue in free crumbs), with
---sheets sheets/<block>.png (the reference and every stain at SHEET_UM per px, pieces filled see-through by call,
-Okabe-Ito, every piece numbered), and liver_call.json (inputs with sha256, code, settings, per-slide rows, skipped
-and failed slides, times; per slide the in-place liver Dice under the matrix). A stain whose reference has no mask or
-no sidecar, or with --within no region of its own
-or of its reference, is listed and skipped; an existing mask file stops that slide; a --decisions row naming a piece
-the slide lacks stops that slide. Tables of a repeated run into one folder carry its start time. Exit status 1 when a
-slide failed, stopped on an existing mask file or lacks its slide file, or when no slide was called.
+sheet.tsv, with --sheets sheets/<block>.png (the reference and every stain at SHEET_UM per px, pieces filled
+see-through by call, flagged parts and opaque print parts outlined, Okabe-Ito, every piece numbered), and
+liver_call.json (inputs with sha256, code, settings, per-slide rows, skipped and failed slides, times; per slide the
+in-place liver Dice under the matrix). A stain whose reference has no mask or no sidecar, or with --within no region
+of its own or of its reference, is listed and skipped; an existing mask file stops that slide; a --decisions row
+naming a piece the slide lacks stops that slide. Tables of a repeated run into one folder carry its start time. Exit
+status 1 when a slide or a reference check failed, stopped on an existing mask file or lacks its slide file, or when
+no slide was called.
 
 Runs in the slideviz venv from the repo root (the variables before nice):
 
@@ -139,15 +160,23 @@ SPLIT_SHARE = 0.1  # a piece landing this share on reference liver and on other 
 SPLIT_MIN_MM2 = 0.1  # a split part under this joins the other class; this much on non-liver inside liver splits
 SPLIT_ON = 0.9  # a piece is split only when this share of it or more lands on reference tissue (guess)
 SPLIT_WIDTH_UM = 200.0  # a split part narrower than this joins the other class (guess)
-ON_GLASS = 0.5  # a small piece landing this share on glass or off the grid that takes liver goes on the sheet
-FREE_SHARE = 0.01  # a slide with this share of its closed tissue in free crumbs goes on the sheet (guess)
+SPLIT_EVIDENCE = 0.5  # a split stands only when this share of the removed pixels lands on non-liver tissue (guess)
+ON_GLASS = 0.5  # an undecided piece of CARD_MM2 or more landing this share on glass or off the grid stays open
+CARD_MM2 = 0.5  # a piece or part this large gets a sheet row; smaller ones follow the rules and are counted
+BROWN = 8.0  # a black pixel with red this many 8-bit levels above blue is overstained stain, not print (guess)
+OPAQUE = 20.0  # a print part with its median brightest channel at most this (8-bit levels) is opaque (guess)
+BLUE = 30.0  # a reference liver part this many 8-bit levels bluer (blue minus red) than its piece's median (guess)
+BLUE_UM = 100.0  # width (twice the Gaussian sigma) of the blue average (guess)
+BLUE_OPEN_UM = 50.0  # opening radius of the blue parts (guess)
+GLASS_GREY = 225.0  # pixels this bright in mean grey or brighter are glass for the blue average (guess)
 PAD_PX = 3  # shape-match canvas margin beyond the moving mask's farthest pixel from its centroid
 CALLS = ("liver", "not liver", "second section", "unmatched")
 SHEET_UM = 25.0  # pixel size of the sheets
 ALPHA = 0.45  # fill opacity on the sheets
 # Okabe-Ito
 COLOURS = {"liver": (0, 158, 115), "not liver": (213, 94, 0), "second section": (204, 121, 167),
-           "outside the region": (86, 180, 233), "unmatched": (230, 159, 0), "mixed": (240, 228, 66)}
+           "outside the region": (86, 180, 233), "unmatched": (230, 159, 0), "mixed": (240, 228, 66),
+           "flagged part": (0, 114, 178)}
 FILL = ("liver", "not liver", "second section", "outside the region")
 SETTINGS = {"on_liver": ON_LIVER, "on_other": ON_OTHER, "mixed": MIXED, "small_mm2": SMALL_MM2, "near_um": NEAR_UM,
             "shape_um": SHAPE_UM, "match_dice": MATCH_DICE, "match_margin": MATCH_MARGIN, "union_um": UNION_UM,
@@ -155,8 +184,10 @@ SETTINGS = {"on_liver": ON_LIVER, "on_other": ON_OTHER, "mixed": MIXED, "small_m
             "kind_share": KIND_SHARE, "region_call": REGION_CALL, "thin_um": THIN_UM, "line_um": LINE_UM,
             "line_ratio": LINE_RATIO, "dark_share": DARK_SHARE, "black": BLACK, "split_share": SPLIT_SHARE,
             "split_min_mm2": SPLIT_MIN_MM2, "split_on": SPLIT_ON, "split_width_um": SPLIT_WIDTH_UM,
-            "on_glass": ON_GLASS, "free_share": FREE_SHARE, "pad_px": PAD_PX, "field": "not used, matrix only",
-            "rule": asdict(STAIN_RULE)}
+            "split_evidence": SPLIT_EVIDENCE,
+            "on_glass": ON_GLASS, "card_mm2": CARD_MM2, "brown": BROWN, "opaque": OPAQUE, "blue": BLUE,
+            "blue_um": BLUE_UM, "blue_open_um": BLUE_OPEN_UM, "glass_grey": GLASS_GREY,
+            "pad_px": PAD_PX, "field": "not used, matrix only", "rule": asdict(STAIN_RULE)}
 
 
 def now() -> str:
@@ -180,17 +211,23 @@ def write_tsv(path: Path, rows: list[dict]) -> None:
         writer.writerows(rows)
 
 
-def landing(reference: LiverMask, reference_to_level0: np.ndarray, stain: Pieces,
-            matrix: np.ndarray) -> tuple[dict[int, dict], np.ndarray]:
-    """Per stain piece its shares on reference liver, other tissue, glass, off the grid; reference code per pixel."""
+def sampled(values: np.ndarray, reference_to_level0: np.ndarray, stain: Pieces, matrix: np.ndarray,
+            fill: int) -> np.ndarray:
+    """A reference mask-level array looked up under each stain mask pixel through the matrix; `fill` off its grid."""
     from scipy.ndimage import affine_transform
 
     to_reference = (np.linalg.inv(np.asarray(reference_to_level0, float)) @ np.asarray(matrix, float)
                     @ np.asarray(stain.to_level0, float))
     rc = SWAP_XY @ to_reference @ SWAP_XY  # stain mask (row, col) to reference mask (row, col)
+    return affine_transform(values, rc[:2, :2], offset=rc[:2, 2], output_shape=stain.labels.shape, order=0,
+                            mode="constant", cval=fill)
+
+
+def landing(reference: LiverMask, reference_to_level0: np.ndarray, stain: Pieces,
+            matrix: np.ndarray) -> tuple[dict[int, dict], np.ndarray]:
+    """Per stain piece its shares on reference liver, other tissue, glass, off the grid; reference code per pixel."""
     code = reference.pieces.astype(np.int32) * 2 + reference.liver  # -1 under stain pixels off the reference's grid
-    grid = affine_transform(code, rc[:2, :2], offset=rc[:2, 2], output_shape=stain.labels.shape, order=0,
-                            mode="constant", cval=-1)
+    grid = sampled(code, reference_to_level0, stain, matrix, -1)
     under = grid.ravel()
     labels = stain.labels.ravel()
     inside = labels > 0
@@ -315,10 +352,110 @@ def piece_shapes(labels: np.ndarray, um: float, boxes: dict[int, tuple[slice, sl
     return found
 
 
-def dark_shares(labels: np.ndarray, rgb: np.ndarray, boxes: dict[int, tuple[slice, slice]]) -> dict[int, float]:
-    """Per piece the share of its pixels that are black by the piece rule (brightest channel at most BLACK)."""
-    black = rgb[..., :3].max(-1) <= BLACK * 255
-    return {k: float(black[box][labels[box] == k].mean()) for k, box in boxes.items()}
+def print_pixels(rgb: np.ndarray) -> np.ndarray:
+    """Black pixels by the piece rule (brightest channel at most BLACK) that are not brown (red under blue + BROWN)."""
+    f = rgb[..., :3].astype(np.int16)
+    return (f.max(-1) <= BLACK * 255) & (f[..., 0] - f[..., 2] < BROWN)
+
+
+def dark_shares(labels: np.ndarray, mask: np.ndarray, boxes: dict[int, tuple[slice, slice]]) -> dict[int, float]:
+    """Per piece the share of its pixels in this mask."""
+    return {k: float(mask[box][labels[box] == k].mean()) for k, box in boxes.items()}
+
+
+def opened(mask: np.ndarray, radius_px: float) -> np.ndarray:
+    """A mask opened by a disc of this radius in px (Euclidean), the window border counting as outside."""
+    from scipy import ndimage
+
+    eroded = ndimage.distance_transform_edt(np.pad(mask, 1))[1:-1, 1:-1] > radius_px
+    if not eroded.any():
+        return eroded
+    return (ndimage.distance_transform_edt(~eroded) <= radius_px) & mask
+
+
+def closed(mask: np.ndarray, radius_px: float) -> np.ndarray:
+    """A mask closed by a disc of this radius in px (Euclidean)."""
+    from scipy import ndimage
+
+    if not mask.any():
+        return mask.copy()
+    grown = ndimage.distance_transform_edt(~mask) <= radius_px
+    return ndimage.distance_transform_edt(grown) > radius_px
+
+
+def parts_of(mask: np.ndarray, um: float) -> tuple[np.ndarray, list[int]]:
+    """The connected parts of a mask (8 neighbours) and the ids of those of CARD_MM2 or more."""
+    from scipy import ndimage
+
+    bits, n = ndimage.label(mask, np.ones((3, 3), bool))
+    areas = np.bincount(bits.ravel(), minlength=n + 1) * um * um / 1e6
+    return bits, [j for j in range(1, n + 1) if areas[j] >= CARD_MM2]
+
+
+def print_parts(own: np.ndarray, rgb: np.ndarray, um: float) -> np.ndarray:
+    """Opaque print parts of CARD_MM2 or more in a mask (window arrays): print closed by the rule's closing radius."""
+    from scipy import ndimage
+
+    black = print_pixels(rgb)
+    bits, big = parts_of(closed(own & black, STAIN_RULE.close_um / um) & own, um)
+    if not big:
+        return np.zeros(own.shape, bool)
+    share = np.asarray(ndimage.mean(black, bits, big))
+    bright = np.asarray(ndimage.median(rgb[..., :3].max(-1), bits, big))
+    return np.isin(bits, [j for j, s, b in zip(big, share, bright, strict=True) if s >= DARK_SHARE and b <= OPAQUE])
+
+
+def blue_parts(own: np.ndarray, rgb: np.ndarray, um: float) -> np.ndarray:
+    """Blue parts of CARD_MM2 or more inside a mask (window arrays): see BLUE."""
+    from scipy import ndimage
+
+    f = rgb[..., :3].astype(np.float32)
+    tissue = own & (f.mean(-1) < GLASS_GREY)
+    if not tissue.any():
+        return np.zeros(own.shape, bool)
+    blue = f[..., 2] - f[..., 0]
+    sigma = BLUE_UM / um / 2
+    weight = ndimage.gaussian_filter(tissue.astype(np.float32), sigma)
+    mean = ndimage.gaussian_filter(np.where(tissue, blue, 0), sigma) / np.maximum(weight, 1e-3)
+    # pixels whose average rests on tissue for more than 0.3 of its weight
+    found = opened(own & (weight > 0.3) & (mean - float(np.median(blue[tissue])) >= BLUE), BLUE_OPEN_UM / um)
+    bits, big = parts_of(found, um)
+    return np.isin(bits, big)
+
+
+def box_text(mask: np.ndarray, box: tuple[slice, slice]) -> str:
+    """The bounding box of a window mask's pixels in the whole mask's px: row0,col0,row1,col1."""
+    rows, cols = np.nonzero(mask)
+    return (f"{box[0].start + rows.min()},{box[1].start + cols.min()},{box[0].start + rows.max() + 1},"
+            f"{box[1].start + cols.max() + 1}")
+
+
+def reference_flags(reference: LiverMask, rgb: np.ndarray) -> tuple[list[dict], np.ndarray]:
+    """Blue parts and opaque print parts of the reference liver pieces of SMALL_MM2 or more; their id map."""
+    um = float(reference.meta["um_per_px"])
+    flags = np.zeros(reference.pieces.shape, np.int32)
+    rows = []
+    for j, box in windows(reference.pieces, 1).items():
+        own = reference.liver[box] & (reference.pieces[box] == j)
+        if own.sum() < KIND_SHARE * (reference.pieces[box] == j).sum() or own.sum() * um * um / 1e6 < SMALL_MM2:
+            continue
+        found = []
+        blue = blue_parts(own, rgb[box], um)
+        if blue.any():
+            bits, big = parts_of(blue, um)
+            text = f"{BLUE:g} or more levels bluer (blue minus red, {BLUE_UM:g} um average) than the piece's median"
+            found += [("blue part", bits == b, text) for b in big]
+        opaque = print_parts(own, rgb[box], um)
+        if opaque.any():
+            text = (f"print (black, not brown), {DARK_SHARE:g} or more of it, median brightest channel at most "
+                    f"{OPAQUE:g}")
+            found.append(("opaque print part", opaque, text))
+        for kind, mask, text in found:
+            flags[box][mask] = len(rows) + 1
+            rows.append({"flag": len(rows) + 1, "piece": j, "kind": kind,
+                         "area_mm2": round(float(mask.sum()) * um * um / 1e6, 4), "box": box_text(mask, box),
+                         "how": text})
+    return rows, flags
 
 
 def split_part(own: np.ndarray, code: np.ndarray, liver_kind: np.ndarray, um: float, shares: dict) -> np.ndarray | None:
@@ -349,7 +486,10 @@ def split_part(own: np.ndarray, code: np.ndarray, liver_kind: np.ndarray, um: fl
         depth = ndimage.distance_transform_edt(np.pad(side, 1))[1:-1, 1:-1]
         widths = 2 * np.asarray(ndimage.maximum(depth, parts, np.arange(1, n + 1))) * um
         part[np.isin(parts, np.flatnonzero(widths < SPLIT_WIDTH_UM) + 1)] = not narrow_of
-    if not part.any() or not (own & ~part).any():
+    removed = own & ~part
+    if not part.any() or not removed.any():
+        return None
+    if (removed & on_tissue & ~on_liver).sum() < SPLIT_EVIDENCE * removed.sum():
         return None
     return part
 
@@ -543,7 +683,8 @@ def calls_of(p: Pieces, reference: LiverMask, land: dict[int, dict], info: dict[
     boxes = windows(p.labels, 0)
     body = p.body if p.body is not None else p.labels  # the pieces without their attached crumbs
     shapes = piece_shapes(body, p.um_per_px, boxes)
-    dark = dark_shares(body, p.rgb, boxes)
+    dark = dark_shares(body, print_pixels(p.rgb), boxes)
+    black = dark_shares(body, p.rgb[..., :3].max(-1) <= BLACK * 255, boxes)
     piece = {k: {"call": None, "decided": "", "how": "", "mixed": False, "dark_share": dark[k], **shapes[k]}
              for k in ids}
     for k in ids:
@@ -568,8 +709,8 @@ def calls_of(p: Pieces, reference: LiverMask, land: dict[int, dict], info: dict[
             continue
         if dark[k] >= DARK_SHARE:
             piece[k].update(call="not liver", decided="dark",
-                            how=f"{dark[k]:.2f} of its pixels black (brightest channel at most {BLACK:g}, from "
-                                f"{DARK_SHARE:g}): print, not a section; lands {shares_text(land[k])}")
+                            how=f"{dark[k]:.2f} of its pixels print (black, not brown; from {DARK_SHARE:g}): not a "
+                                f"section; lands {shares_text(land[k])}")
         elif width < LINE_UM and length >= LINE_RATIO * width:
             piece[k].update(call="not liver", decided="line",
                             how=f"{width:.0f} um wide (under {LINE_UM:g}) and {length:.0f} um long, "
@@ -675,10 +816,21 @@ def calls_of(p: Pieces, reference: LiverMask, land: dict[int, dict], info: dict[
         parts[k] = np.zeros(p.labels.shape, bool)
         parts[k][boxes[k]] = part
         share = float(part.sum() / own.sum())
+        code = under[boxes[k]]
+        by_rule = own & ~part & ~((code >= 2) & (code % 2 == 0))  # left the liver without landing on other tissue
+        v["split_rule_mm2"] = float(by_rule.sum() * mm2)
         v["how"] += (f"; split by landing: liver part {share:.2f} (pixels on reference liver; glass and off-grid "
                      f"pixels by the nearest pixel on reference tissue; parts under {SPLIT_MIN_MM2:g} mm2, then parts "
                      f"narrower than {SPLIT_WIDTH_UM:g} um, joined to the other class)")
         v["liver_part"] = share
+    for k in undecided:
+        s, width = land[k], piece[k]["width_um"]
+        line = width < LINE_UM and (piece[k]["length_um"] or 0.0) >= LINE_RATIO * width
+        if piece[k]["call"] is None and s["liver_share"] >= MIXED and s["other_share"] < MIXED and not line:
+            piece[k].update(call="liver", decided="partial landing",
+                            how=f"lands {s['liver_share']:.2f} on reference liver (from {MIXED:g}) and "
+                                f"{s['other_share']:.2f} on reference tissue that is not liver (under {MIXED:g}), the "
+                                f"rest on glass or off the reference: liver; lands {shares_text(s)}")
     small = [k for k in undecided if piece[k]["call"] is None and land[k]["px"] * mm2 < SMALL_MM2]
     on_other = [k for k in small if land[k]["other_share"] >= MIXED]
     for k in on_other:
@@ -689,10 +841,16 @@ def calls_of(p: Pieces, reference: LiverMask, land: dict[int, dict], info: dict[
     near = nearest_calls(p.labels, {k: v["call"] for k, v in piece.items() if v["call"] and k not in outside
                                     and k not in lines and k not in on_other}, small, p.um_per_px, parts)
     for k, (call, j, distance) in near.items():
+        source = f"piece {j} ({piece[j]['decided']}{', its nearest part' if j in parts else ''}) {distance:.0f} um away"
+        glass = land[k]["glass_share"] + land[k]["off_share"]
+        if land[k]["px"] * mm2 >= CARD_MM2 and glass >= ON_GLASS:
+            piece[k].update(call="unmatched", decided="open on glass", near_piece=j, near_um=distance, proposal=call,
+                            how=f"{CARD_MM2:g} mm2 or more and {glass:.2f} on glass or off the reference (from "
+                                f"{ON_GLASS:g}): unmatched; the nearest decided piece, {source}, is {call}; lands "
+                                f"{shares_text(land[k])}")
+            continue
         piece[k].update(call=call, decided="nearest piece", near_piece=j, near_um=distance,
-                        how=f"under {SMALL_MM2:g} mm2, takes the call {call} of piece {j} ({piece[j]['decided']}"
-                            f"{', its nearest part' if j in parts else ''}) {distance:.0f} um away; lands "
-                            f"{shares_text(land[k])}")
+                        how=f"under {SMALL_MM2:g} mm2, takes the call {call} of {source}; lands {shares_text(land[k])}")
     for k in ids:
         if piece[k]["call"] is None:
             if land[k]["px"] * mm2 < SMALL_MM2:
@@ -709,14 +867,51 @@ def calls_of(p: Pieces, reference: LiverMask, land: dict[int, dict], info: dict[
     liver = np.isin(p.labels, [k for k in ids if piece[k]["call"] == "liver" and k not in parts and k not in outside])
     for part in parts.values():
         liver |= part
-    beside = near_liver(p.labels, liver, [k for k in ids if piece[k]["decided"] in ("dark", "line")], p.um_per_px)
+    beside = near_liver(p.labels, liver, [k for k in ids if piece[k]["decided"] in ("thin", "dark", "line")
+                                          and land[k]["px"] * mm2 >= CARD_MM2], p.um_per_px)
     for k, distance in beside.items():
         piece[k].update(call="unmatched", beside_um=distance,
                         how=f"{piece[k]['how']}; {distance:.0f} um from liver (within {NEAR_UM:g}): unmatched, on the "
                             f"sheet")
+    open_dark = [k for k in ids if piece[k]["decided"] == "none" and black[k] >= DARK_SHARE]
+    close = near_liver(p.labels, liver, open_dark, p.um_per_px)
+    for k in open_dark:
+        if k not in close:
+            piece[k].update(call="not liver", decided="dark",
+                            how=f"{piece[k]['how']}; {black[k]:.2f} of its pixels black, brown or not (from "
+                                f"{DARK_SHARE:g}), and no liver within {NEAR_UM:g} um: not liver")
     for k in parts:
         piece[k]["call"] = "mixed"
     return piece, rows, sections, parts
+
+
+def card_reasons(v: dict, s: dict, split: bool, area_mm2: float) -> list[str]:
+    """Why a stain piece gets a sheet card (none under CARD_MM2 or after her call)."""
+    call, decided = v["call"], v["decided"]
+    if area_mm2 < CARD_MM2 or decided == "her call":
+        return []
+    found = []
+    if call == "second section":
+        found.append("second section")
+    elif call == "unmatched":
+        found.append(f"open on glass, proposal {v['proposal']}" if decided == "open on glass"
+                     else f"{decided} beside liver" if "beside_um" in v else "unmatched")
+    if v.get("unclear"):
+        found.append("second section unclear")
+    if decided == "shape" and call == "not liver":
+        found.append("not liver by shape")
+    if call == "not liver" and decided == "overlap" and s["liver_share"] * area_mm2 >= CARD_MM2:
+        found.append(f"not liver, {s['liver_share'] * area_mm2:.2f} mm2 on reference liver")
+    if call in ("liver", "mixed") and not split and decided in ("overlap", "partial landing") \
+            and s["other_share"] * area_mm2 >= CARD_MM2:
+        found.append(f"liver kept whole, {s['other_share'] * area_mm2:.2f} mm2 on reference tissue that is not liver")
+    if split and v["split_rule_mm2"] >= CARD_MM2:
+        found.append(f"split, {v['split_rule_mm2']:.2f} mm2 left the liver by its nearest tissue or by size")
+    if v.get("region_cut_mm2", 0.0) >= CARD_MM2:
+        found.append(f"region cut, {v['region_cut_mm2']:.2f} mm2 landing on the reference's own liver")
+    if v.get("opaque_mm2", 0.0) >= CARD_MM2:
+        found.append(f"opaque print part left in the liver, {v['opaque_mm2']:.2f} mm2")
+    return found
 
 
 def apply_decisions(job: dict, piece: dict) -> None:
@@ -743,8 +938,8 @@ def classes_of(labels: np.ndarray, calls: dict[int, str], liver: np.ndarray) -> 
 
 
 def panel(rgb: np.ndarray, classes: np.ndarray, labels: np.ndarray, outlines: dict[int, str], um: float,
-          title: list[str]) -> np.ndarray:
-    """A slide at SHEET_UM per px, pieces filled by class, outlined ones in colour, every piece numbered, titled."""
+          title: list[str], flagged: np.ndarray | None = None) -> np.ndarray:
+    """A slide at SHEET_UM per px, pieces filled by class, outlined ones and flagged parts in colour, numbered."""
     from PIL import Image, ImageDraw, ImageFont
     from scipy import ndimage
 
@@ -760,6 +955,9 @@ def panel(rgb: np.ndarray, classes: np.ndarray, labels: np.ndarray, outlines: di
         own = small_labels == k
         rim = own & ~ndimage.binary_erosion(own, iterations=2)
         image[rim] = COLOURS[name]
+    if flagged is not None and flagged.any():
+        own = np.asarray(Image.fromarray(flagged.astype(np.uint8)).resize(size, Image.NEAREST)) > 0
+        image[own & ~ndimage.binary_erosion(own, iterations=2)] = COLOURS["flagged part"]
     font = ImageFont.load_default(size=16)
     head = 22 * len(title) + 6
     out = Image.new("RGB", (max(size[0], 420), size[1] + head), "white")
@@ -787,11 +985,13 @@ def compose(panels: list[np.ndarray], title: str) -> Image.Image:
     widths = [sum(p.shape[1] for p in row) + gap * (len(row) - 1) for row in rows]
     heights = [max(p.shape[0] for p in row) for row in rows]
     head = 64
-    sheet = Image.new("RGB", (max(widths + [900]) + 2 * gap, sum(heights) + gap * (len(rows) + 1) + head), "white")
+    names = (*FILL, "unmatched", "mixed", "flagged part")
+    legend = sum(44 + int(font.getlength(n if n in FILL else f"{n} (outline)")) for n in names)
+    sheet = Image.new("RGB", (max(widths + [legend]) + 2 * gap, sum(heights) + gap * (len(rows) + 1) + head), "white")
     draw = ImageDraw.Draw(sheet)
     draw.text((gap, 6), title, fill="black", font=font)
     x = gap
-    for name in (*FILL, "unmatched", "mixed"):
+    for name in names:
         filled = name in FILL
         draw.rectangle((x, 36, x + 18, 54), fill=COLOURS[name] if filled else "white",
                        outline=COLOURS[name], width=1 if filled else 3)
@@ -808,24 +1008,55 @@ def compose(panels: list[np.ndarray], title: str) -> Image.Image:
     return sheet
 
 
-def reference_panel(job: dict) -> dict:
-    """The sheet panel of a block's reference: its liver and its other pieces."""
+def card(job: dict, slide: str, piece, card_mm2: float, reason: str, how: str, **extra) -> dict:
+    """One sheet card."""
+    return {"block": job["block"], "slide": slide, "piece": piece, "card_mm2": round(card_mm2, 4), "reason": reason,
+            **extra, "how": how}
+
+
+def reference_rgb(reference: LiverMask, path: Path) -> np.ndarray:
+    """The reference slide's RGB pixels on its mask level."""
     from slideviz.io.reader import open_slide
 
-    reference = read_liver(Path(job["mask"]), slide=job["stem"])
-    level = int(reference.meta["level"])
-    _, levels = open_slide(Path(job["slide"]))
-    rgb = np.asarray(levels[level][..., :3].compute(scheduler="synchronous"))
-    classes = np.where(reference.liver, FILL.index("liver"),
-                       np.where(reference.pieces > 0, FILL.index("not liver"), -1)).astype(np.int8)
-    liver_mm2 = float(reference.liver.sum()) * float(reference.meta["um_per_px"]) ** 2 / 1e6
-    title = [f"{job['stem']} (reference)", f"liver {liver_mm2:.1f} mm2, {len(reference.meta['pieces'])} pieces"]
-    if job["region"]:
-        _, foreign = own_part(reference, read_liver(Path(job["region"]), slide=job["stem"]), Path(job["region"]).name)
-        classes[np.isin(reference.pieces, foreign)] = FILL.index("outside the region")
-        title[1] += f", {len(foreign)} outside its region left out"
-    image = panel(rgb, classes, reference.pieces, {}, float(reference.meta["um_per_px"]), title)
-    return {"slide": job["stem"], "block": job["block"], "kind": "reference", "panel": image}
+    _, levels = open_slide(path)
+    return np.asarray(levels[int(reference.meta["level"])][..., :3].compute(scheduler="synchronous"))
+
+
+def checked_reference(full: LiverMask, region_path: str, stem: str) -> tuple[LiverMask, list[int], list[int]]:
+    """The reference without its pieces outside its own region and its uncalled pieces; both id lists."""
+    reference, foreign = full, []
+    if region_path:
+        reference, foreign = own_part(full, read_liver(Path(region_path), slide=stem), Path(region_path).name)
+    reference, uncalled = called_part(reference)
+    return reference, foreign, uncalled
+
+
+def reference_check(job: dict) -> dict:
+    """A block's reference: a sheet card per flagged part of its liver pieces; with --sheets its panel."""
+    full = read_liver(Path(job["mask"]), slide=job["stem"])
+    rgb = reference_rgb(full, Path(job["slide"]))
+    reference, foreign, uncalled = checked_reference(full, job["region"], job["stem"])
+    flag_rows, flags = reference_flags(reference, rgb)
+    um = float(full.meta["um_per_px"])
+    sheet = [card(job, job["stem"], r["piece"], r["area_mm2"], f"reference piece holds non-liver ({r['kind']})",
+                  f"{r['how']}; flagged part {r['flag']}, {r['area_mm2']:.3f} mm2 of reference liver piece "
+                  f"{r['piece']}; "
+                  f"the reference call stands, each stain piece lists its liver landing on flagged parts",
+                  call="liver (reference)", box=r["box"]) for r in flag_rows]
+    image = None
+    if job["sheets"]:
+        classes = np.where(full.liver, FILL.index("liver"),
+                           np.where(full.pieces > 0, FILL.index("not liver"), -1)).astype(np.int8)
+        liver_mm2 = float(full.liver.sum()) * um**2 / 1e6
+        title = [f"{job['stem']} (reference)", f"liver {liver_mm2:.1f} mm2, {len(full.meta['pieces'])} pieces"]
+        if foreign:
+            classes[np.isin(full.pieces, foreign)] = FILL.index("outside the region")
+            title[1] += f", {len(foreign)} outside its region left out"
+        if flag_rows:
+            title.append(f"flagged: {', '.join(str(r['piece']) + ' ' + r['kind'] for r in flag_rows)}")
+        image = panel(rgb, classes, full.pieces, dict.fromkeys(uncalled, "unmatched"), um, title, flags > 0)
+    return {"slide": job["stem"], "block": job["block"], "kind": "reference", "panel": image, "sheet": sheet,
+            "flags": len(flag_rows)}
 
 
 def call_slide(job: dict) -> dict:
@@ -837,14 +1068,11 @@ def call_slide(job: dict) -> dict:
     if list(registration.slide_shape_rc) != list(p.level0_shape):
         raise ValueError(f"registration fitted on level 0 {registration.slide_shape_rc}, the slide's is "
                          f"{list(p.level0_shape)}")
-    reference = read_liver(Path(job["mask"]), slide=job["reference"])
-    reference_to_level0 = check_reference(reference, Path(job["reference_slide"]))
-    foreign = []
-    if job["reference_region"]:
-        own = read_liver(Path(job["reference_region"]), slide=job["reference"])
-        reference, foreign = own_part(reference, own, Path(job["reference_region"]).name)
-    reference, uncalled = called_part(reference)
-    land, under = landing(reference, reference_to_level0, p, np.array(registration.matrix, float))
+    full = read_liver(Path(job["mask"]), slide=job["reference"])
+    reference_to_level0 = check_reference(full, Path(job["reference_slide"]))
+    reference, foreign, uncalled = checked_reference(full, job["reference_region"], job["reference"])
+    matrix = np.array(registration.matrix, float)
+    land, under = landing(reference, reference_to_level0, p, matrix)
     info = reference_info(reference)
     ids = [e["id"] for e in p.info["pieces"]]
     region, kept = None, {}
@@ -861,23 +1089,53 @@ def call_slide(job: dict) -> dict:
     split_ids = {k for k in parts if piece[k]["call"] == "mixed"}  # her call on a split piece sets the whole piece
     for k in split_ids:
         liver |= parts[k]
+    mm2 = p.um_per_px**2 / 1e6
     if region is not None:
+        own_liver = reference.liver
+        if job["reference_region"]:
+            own_liver = own_liver & read_liver(Path(job["reference_region"]), slide=job["reference"]).liver
+        on_own = sampled(own_liver.astype(np.uint8), reference_to_level0, p, matrix, 0) > 0
+        cut_from = liver | np.isin(p.labels, [k for k in ids if piece[k]["decided"] == "region"])
+        cut = np.bincount(p.labels[cut_from & ~region.liver & on_own], minlength=len(ids) + 1)
         for k in ids:
             share = kept[k]
             piece[k]["region_share"] = share
+            if cut[k]:
+                piece[k]["region_cut_mm2"] = float(cut[k] * mm2)
             if piece[k]["call"] == "liver" and share < REGION_CALL:
                 piece[k].update(call="not liver" if share <= 1 - REGION_CALL else "mixed", region_cut=True)
                 piece[k]["how"] += f"; the region keeps {share:.3f} of it"
         liver &= region.liver
-    mm2 = p.um_per_px**2 / 1e6
-    entries, piece_rows, sheet_rows = [], [], []
+    boxes = windows(p.labels, 0)
+    opaque = np.zeros(p.labels.shape, bool)
+    for k in ids:
+        own = liver[boxes[k]] & (p.labels[boxes[k]] == k)
+        part = print_parts(own, p.rgb[boxes[k]], p.um_per_px) if own.sum() * mm2 >= CARD_MM2 else None
+        if part is not None and part.any():
+            opaque[boxes[k]] |= part
+            piece[k]["opaque_mm2"] = float(part.sum() * mm2)
+    flag_rows, flags = reference_flags(reference, reference_rgb(full, Path(job["reference_slide"])))
+    if flag_rows:
+        on_flag = sampled(flags, reference_to_level0, p, matrix, 0)
+        kind_of = {r["flag"]: f"{r['kind']} of reference piece {r['piece']}" for r in flag_rows}
+        hit = liver & (on_flag > 0)
+        counts = np.bincount(p.labels[hit], minlength=len(ids) + 1)
+        for k in ids:
+            if counts[k]:
+                kinds = sorted({kind_of[int(f)] for f in np.unique(on_flag[hit & (p.labels == k)])})
+                piece[k]["on_flagged"] = (float(counts[k] * mm2), "; ".join(kinds))
+    entries, piece_rows, sheet_rows, left_out = [], [], [], []
     for e in p.info["pieces"]:
         k, v, s = e["id"], piece[e["id"]], land[e["id"]]
         split = k in split_ids
         extra = {key: (round(float(v[key]), 4) if isinstance(v.get(key), float) else v.get(key))
                  for key in ("decided", "references", "dice", "angle_deg", "other_dice", "near_piece", "near_um",
-                             "beside_um", "region_share", "unclear", "call_before", "her_note")
+                             "proposal", "beside_um", "region_share", "region_cut_mm2", "split_rule_mm2", "opaque_mm2",
+                             "unclear", "call_before", "her_note")
                  if v.get(key) not in (None, "", [])}
+        if v.get("on_flagged"):
+            extra["on_flagged_mm2"] = round(v["on_flagged"][0], 4)
+            extra["on_flagged"] = v["on_flagged"][1]
         entries.append({"id": int(k), "area_mm2": round(e["area_mm2"], 6), "crumbs_mm2": round(e["crumbs_mm2"], 6),
                         "call": v["call"], "how": v["how"],
                         **{key: round(s[key], 4) for key in ("liver_share", "other_share", "glass_share",
@@ -903,22 +1161,20 @@ def call_slide(job: dict) -> dict:
                            "near_um": round(v["near_um"], 1) if "near_um" in v else "",
                            "beside_um": round(v["beside_um"], 1) if "beside_um" in v else "",
                            "region_share": round(v["region_share"], 4) if "region_share" in v else "",
+                           "proposal": v.get("proposal", ""),
+                           "region_cut_mm2": round(v["region_cut_mm2"], 4) if "region_cut_mm2" in v else "",
+                           "split_rule_mm2": round(v["split_rule_mm2"], 4) if split else "",
+                           "opaque_mm2": round(v["opaque_mm2"], 4) if "opaque_mm2" in v else "",
+                           "on_flagged_mm2": round(v["on_flagged"][0], 4) if v.get("on_flagged") else "",
                            "how": v["how"]})
-        reason = ("second section" if v["call"] == "second section"
-                  else f"{v['decided']} beside liver" if "beside_um" in v and v["call"] == "unmatched"
-                  else "small, no decided piece near" if v["call"] == "unmatched" and s["px"] * mm2 < SMALL_MM2
-                  else "unmatched" if v["call"] == "unmatched" else "second section unclear" if v.get("unclear")
-                  else "split by landing" if split
-                  else "mixed landing" if v["mixed"]
-                  else "small, on glass, liver by the nearest piece" if v["decided"] == "nearest piece"
-                  and v["call"] == "liver" and s["glass_share"] + s["off_share"] >= ON_GLASS
-                  else "liver, partly on other tissue" if v["call"] == "liver" and s["other_share"] >= SPLIT_SHARE
-                  else "")
-        if reason:
-            sheet_rows.append({"block": job["block"], "slide": stem, "piece": k, "area_mm2": round(e["area_mm2"], 4),
-                               "area_with_crumbs_mm2": round(s["px"] * mm2, 4),
-                               "reason": reason, "call": v["call"], "liver_share": round(s["liver_share"], 4),
-                               "other_share": round(s["other_share"], 4), "how": v["how"]})
+        reasons = card_reasons(v, s, split, s["px"] * mm2)
+        if reasons:
+            sheet_rows.append(card(job, stem, k, s["px"] * mm2, "; ".join(reasons), v["how"], call=v["call"],
+                                   proposal=v.get("proposal", ""), liver_share=round(s["liver_share"], 4),
+                                   other_share=round(s["other_share"], 4)))
+        elif s["px"] * mm2 < CARD_MM2 and v["call"] != "liver" \
+                and v["decided"] not in ("overlap", "small on other tissue"):
+            left_out.append(s["px"] * mm2)
     for row in match_rows:
         row.update(block=job["block"], slide=stem, reference=job["reference"])
     parents = {"reference_liver": sha256(Path(job["mask"])), "sidecar": job["sidecar_sha256"]}
@@ -957,6 +1213,7 @@ def call_slide(job: dict) -> dict:
            "by_line": sum(piece[k]["decided"] == "line" for k in ids),
            "by_dark": sum(piece[k]["decided"] == "dark" for k in ids),
            "by_other": sum(piece[k]["decided"] == "small on other tissue" for k in ids),
+           "by_partial": sum(piece[k]["decided"] == "partial landing" for k in ids),
            "beside_liver": sum("beside_um" in piece[k] and piece[k]["call"] == "unmatched" for k in ids),
            "split": len(split_ids),
            "by_her": sum(piece[k]["decided"] == "her call" for k in ids),
@@ -967,18 +1224,13 @@ def call_slide(job: dict) -> dict:
            "free_crumbs_mm2": round(float(p.info["free_crumbs_mm2"]), 3),
            "free_crumbs_share": round(float(p.info["free_crumbs_mm2"]) / max(1e-9, tissue_mm2
                                                                             + p.info["free_crumbs_mm2"]), 4)}
+    row.update(left_out_small=len(left_out), left_out_small_mm2=round(float(sum(left_out)), 4),
+               opaque_mm2=round(float(opaque.sum() * mm2), 3),
+               region_cut_on_liver_mm2=round(sum(v.get("region_cut_mm2", 0.0) for v in piece.values()), 3),
+               on_flagged_mm2=round(sum(v["on_flagged"][0] for v in piece.values() if v.get("on_flagged")), 3))
     if liver_mm2 == 0:
-        sheet_rows.append({"block": job["block"], "slide": stem, "piece": "", "area_mm2": "",
-                           "area_with_crumbs_mm2": round(tissue_mm2, 4),
-                           "reason": "no liver on the slide", "call": "", "liver_share": "", "other_share": "",
-                           "how": f"no piece of the {len(ids)} is liver after the calls"})
-    if row["free_crumbs_share"] >= FREE_SHARE:
-        sheet_rows.append({"block": job["block"], "slide": stem, "piece": "", "area_mm2": "",
-                           "area_with_crumbs_mm2": row["free_crumbs_mm2"], "reason": "free crumbs", "call": "",
-                           "liver_share": "", "other_share": "",
-                           "how": f"{row['free_crumbs_mm2']:.3f} mm2, {100 * row['free_crumbs_share']:.1f} % of the "
-                                  f"closed tissue, in crumbs farther than {STAIN_RULE.attach_um:g} um from every piece "
-                                  f"(from {100 * FREE_SHARE:g} %): out of the liver"})
+        sheet_rows.append(card(job, stem, "", tissue_mm2, "no liver on the slide",
+                               f"no piece of the {len(ids)} is liver after the calls"))
     if job["reference_region"]:
         row["reference_left_out"] = joined(foreign)
     path = liver_path(Path(job["out"]) / "masks", stem)
@@ -998,7 +1250,7 @@ def call_slide(job: dict) -> dict:
         # a split piece shows its liver part as liver and the rest as not liver
         shown = {k: "outside the region" if piece[k].get("region_cut") else "not liver" if k in split_ids
                  else piece[k]["call"] for k in ids}
-        image = panel(p.rgb, classes_of(p.labels, shown, liver), p.labels, outlines, p.um_per_px, title)
+        image = panel(p.rgb, classes_of(p.labels, shown, liver), p.labels, outlines, p.um_per_px, title, opaque)
     return {"slide": stem, "block": job["block"], "kind": "stain", "row": row, "pieces": piece_rows,
             "matches": match_rows, "sheet": sheet_rows, "panel": image}
 
@@ -1006,7 +1258,7 @@ def call_slide(job: dict) -> dict:
 def guarded(job: dict) -> dict:
     """Run a job, an exception turned into a failed row."""
     try:
-        return (reference_panel if job["kind"] == "reference" else call_slide)(job)
+        return (reference_check if job["kind"] == "reference" else call_slide)(job)
     except Exception as error:  # noqa: BLE001, the failure is this slide's, recorded in its row
         return {"slide": job["stem"], "block": job["block"], "kind": job["kind"],
                 "row": {"block": job["block"], "slide": job["stem"], "reference": job.get("reference", ""),
@@ -1100,10 +1352,10 @@ def jobs_of(args: argparse.Namespace, run_code: str) -> tuple[list[dict], dict, 
             inputs[str(region)] = sha256(region)
         if own:
             inputs[str(own)] = sha256(own)
-        if args.sheets and block not in references:
+        if block not in references:
             references[block] = reference
             jobs.append({"kind": "reference", "stem": reference, "block": block, "slide": str(reference_slide),
-                         "mask": str(mask), "region": str(own) if own else ""})
+                         "mask": str(mask), "region": str(own) if own else "", "sheets": args.sheets})
         jobs.append({"kind": "stain", "stem": stem, "block": block, "slide": str(slide), "sidecar": str(path),
                      "sidecar_sha256": inputs[str(path)], "registration": data["registration"],
                      "reference": reference, "reference_slide": str(reference_slide), "mask": str(mask),
@@ -1156,6 +1408,7 @@ def main() -> None:
     for stem, why in extra["decisions_unused"].items():
         print(f"--decisions rows of {stem}: {why}", flush=True)
     rows, pieces, matches, sheet = [], [], [], []
+    reference_failed: dict[str, str] = {}
     block_panels: dict[str, list] = {}
 
     def flush(block: str) -> None:
@@ -1174,8 +1427,10 @@ def main() -> None:
             if result["panel"] is not None:
                 block_panels.setdefault(result["block"], []).append(result)
             if result["kind"] == "reference":
+                sheet += result["sheet"]
                 if "row" in result:
-                    print(f"{result['slide']}: reference panel {result['row']['written']}", flush=True)
+                    reference_failed[result["slide"]] = result["row"]["written"]
+                    print(f"{result['slide']}: reference check {result['row']['written']}", flush=True)
                 continue
             row = result["row"]
             rows.append(row)
@@ -1194,6 +1449,7 @@ def main() -> None:
         write_tsv(out / f"{names[name]}.tsv", table)
     failed = {r["slide"]: r["written"] for r in rows if r["written"] != "yes"}
     failed.update({stem: why for stem, why in skipped.items() if why.startswith(("stopped", "slide file missing"))})
+    failed.update({f"{stem} (reference)": why for stem, why in reference_failed.items()})
     record = {"started": started, "finished": now(), "host": socket.gethostname(), "command": sys.argv,
               "code": run_code, "script": str(Path(__file__).resolve()),
               "slideviz": str(Path(slideviz.__file__).resolve()), "settings": SETTINGS,
@@ -1208,7 +1464,11 @@ def main() -> None:
                          **{f"by_{d}": sum(p["decided"] == d for p in pieces) for d in ("thin", "line", "dark")},
                          "by_other": sum(p["decided"] == "small on other tissue" for p in pieces),
                          "beside_liver": sum(p["beside_um"] != "" and p["call"] == "unmatched" for p in pieces),
-                         "sheet_rows": len(sheet)},
+                         "sheet_rows": len(sheet),
+                         "left_out_small": sum(r.get("left_out_small", 0) for r in rows),
+                         "left_out_small_mm2": round(sum(r.get("left_out_small_mm2", 0.0) for r in rows), 3),
+                         "free_crumbs_mm2": round(sum(r.get("free_crumbs_mm2", 0.0) for r in rows), 3),
+                         "region_cut_on_liver_mm2": round(sum(r.get("region_cut_on_liver_mm2", 0.0) for r in rows), 3)},
               "no_liver": [r["slide"] for r in rows if r.get("no_liver")],
               "slides": rows}
     (out / f"{names['liver_call']}.json").write_text(json.dumps(record, indent=1) + "\n")
