@@ -15,15 +15,16 @@ uv sync
 
 ## Data
 
-Point it at a directory of slides (`.czi`, `.ndpi`, OME-TIFF or OME-Zarr) with one JSON sidecar
-per slide, named `<stem>.json` or `<stem>.ome.json`:
+Point it at a directory of slides with one JSON sidecar per slide, named `<stem>.json` or `<stem>.ome.json`. The
+slides are the native lab files (`.czi`, `.ndpi`; OME-TIFF and OME-Zarr read too), each read through its liver-only
+`<stem>.crop` (JSON: the lab file, a level-0 box and the liver outline). The pipeline reads RGB brightfield only.
 
 ```bash
 echo 'SLIDEVIZ_DATA=/path/to/slides' > .env   # persistent
 export SLIDEVIZ_DATA=/path/to/slides          # or per session
 ```
 
-Readouts are found beside the slides: `predictions/` (necrosis maps, CYP2E1 readouts),
+Readouts are found beside the slides: `predictions/` (necrosis and pre-necrosis maps, DAB readouts, fat maps),
 `flatten/` (stain flattening fields) and `stain_reference.json`.
 
 ## Use
@@ -35,7 +36,13 @@ uv run slideviz-view --no-reindex             # open the existing index
 
 uv run slideviz-index /path/to/slides         # rebuild the index
 uv run slideviz-index --schema                # the sidecar JSON Schema
+
+uv run slideviz-run --study <study> --species mouse --substance apap --out <run> <folder>   # every pipeline step
+uv run slideviz-report <run>                  # the run's HTML report
 ```
+
+`slideviz-run` takes slides named `<dose>mg_<animal>_<lobe>_<stain>.<format>` and runs every step in order (slide
+list, registration, necrosis map, DAB readout, results, viewer folder); `--help` lists the options.
 
 The index is derived from the sidecars and rebuilt on every start unless `--no-reindex`.
 
@@ -54,4 +61,6 @@ The index is derived from the sidecars and rebuilt on every start unless `--no-r
 | [`registration/`](registration/README.md) | serial-section registration, one command | own venv |
 | [`ml/`](ml/README.md) | frozen encoder, tile and patch heads, necrosis maps | own venv, GPU |
 | [`scripts/`](scripts/README.md) | the pipeline steps a reported result depends on | this project |
-| [`web/`](web/README.md) | static browser viewer, parked | own venv |
+| `mesh/` | tagged polygons (`polygons/1`) for voxstrata's mesher | this project |
+| `schemas/` | copies of voxstrata's contract schemas | |
+| `tests/` | pytest, `uv run pytest` | this project |
