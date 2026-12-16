@@ -187,7 +187,7 @@
       "type": "array"
     },
     "meta": {
-      "description": "Free metadata, ignored by slidesim."
+      "description": "Free metadata, ignored by voxstrata."
     },
     "type": {
       "const": "FeatureCollection",

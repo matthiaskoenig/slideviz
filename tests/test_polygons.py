@@ -1,4 +1,4 @@
-"""polygons.py end to end on a synthetic field: polygons/1 schema, exact shared coordinates, slidesim's own validation."""
+"""polygons.py end to end on a synthetic field: polygons/1 schema, exact shared coordinates, voxstrata's validation."""
 
 from __future__ import annotations
 
@@ -22,7 +22,7 @@ from tags import AREA_TAGS, EDGE_TAGS
 SCHEMA = json.loads((ROOT / "schemas" / "polygons-1.schema.json").read_text())
 RESERVED = {"depth", "celltype", "Cell Sets", "Face Sets", "Edge Sets", "Vertex Sets", "marker", "ghost", "vtk",
             "_boundary_", "_regions_", "pde_floating"}
-SLIDESIM = Path(os.environ.get("SLIDESIM_BIN", Path.home() / "git" / "slidesim" / "target" / "release" / "slidesim"))
+VOXSTRATA = Path(os.environ.get("VOXSTRATA_BIN", Path.home() / "Projects/voxstrata/target/release/voxstrata"))
 N = 120
 
 
@@ -100,10 +100,10 @@ def test_polygons_1_is_exact(tmp_path: Path, variant: str, margin: int) -> None:
     assert sorted(chained) == sorted(count) and len(chained) == len(set(chained))
 
 
-@pytest.mark.skipif(not SLIDESIM.exists(), reason="no slidesim binary (cargo build --release -p slidesim)")
+@pytest.mark.skipif(not VOXSTRATA.exists(), reason="no voxstrata binary (cargo build --release -p voxstrata)")
 @pytest.mark.parametrize("variant", ["follow", "plain"])
 @pytest.mark.parametrize("margin", [0, 6])
-def test_slidesim_accepts_the_polygons(tmp_path: Path, variant: str, margin: int) -> None:
+def test_voxstrata_accepts_the_polygons(tmp_path: Path, variant: str, margin: int) -> None:
     import write_scene
     from slide_store import make_slides
 
@@ -114,7 +114,7 @@ def test_slidesim_accepts_the_polygons(tmp_path: Path, variant: str, margin: int
              working_origin_um=np.array([0.0, 0.0]), reference="syn")
     out = tmp_path / "scene"
     write_scene.write(made["path"], "5:20", lobules, out, make_slides(tmp_path, "syn"))
-    result = subprocess.run([str(SLIDESIM), "mesh", str(out / "scene.json"), "--out", str(tmp_path / "mesh")],
+    result = subprocess.run([str(VOXSTRATA), "mesh", str(out / "scene.json"), "--out", str(tmp_path / "mesh")],
                             capture_output=True, text=True, check=False)
     assert result.returncode == 0, result.stderr[-2000:]
     quality = json.loads((tmp_path / "mesh" / "quality.json").read_text())

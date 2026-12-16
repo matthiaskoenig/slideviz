@@ -1,11 +1,11 @@
-"""Write a slidesim scene: scene.json for tagged polygons and their zonation position, CYP2E1 and necrosis as Zarr maps.
+"""Write a voxstrata scene: scene.json for tagged polygons and their zonation position, CYP2E1 and necrosis as Zarr maps.
 
-Reads the tagged polygons of mesh/polygons.py (--polygons with --size-um SMALL:LARGE; slidesim meshes them with that
+Reads the tagged polygons of mesh/polygons.py (--polygons with --size-um SMALL:LARGE; voxstrata meshes them with that
 size field) and the <stem>_lobules.npz of zonation_layers.py. The zonation map is the position (0 periportal,
 1 pericentral) cropped to the bounding box of the polygons plus a margin, in the scene's [x, y] um frame (x = column,
 y = row). Optional maps on the same grid and crop:
 
-- cyp2e1: the position of cyp2e1_readout.py (on the H&E working grid) divided by its 250, the DAB between the low
+- cyp2e1: the position of dab_readout.py (on the H&E working grid) divided by its 250, the DAB between the low
   (0) and high (1) of its 500 um window;
 - necrosis: the call_E map of necrosis_slides.py, 1 necrotic or 0, each working pixel by the majority of its calls.
 
@@ -158,14 +158,14 @@ def write(polygons: Path, size_um: str, lobules: Path, out: Path, slides: Path, 
           necrosis: Path | None = None) -> dict:
     """Write out/scene.json and out/maps/<id>.zarr; the scene document, validated against scene/1.
 
-    The mesh is the polygons/1 file `polygons`, meshed by slidesim with the size field `size_um` (SMALL:LARGE). The size
-    field measures from the refined wall tags the polygons file has: slidesim rejects a wall tag it lacks. `slides` is
+    The mesh is the polygons/1 file `polygons`, meshed by voxstrata with the size field `size_um` (SMALL:LARGE). The size
+    field measures from the refined wall tags the polygons file has: voxstrata rejects a wall tag it lacks. `slides` is
     the folder of the H&E slide the lobules file names, for the scene's slide frame.
     """
     small, large = parse_size(size_um)
     inputs = ((polygons, "polygons file", "mesh/polygons.py"),
               (lobules, "lobules file", "scripts/zonation_layers.py"),
-              *(((cyp2e1, "cyp2e1 readout", "scripts/cyp2e1_readout.py"),) if cyp2e1 else ()),
+              *(((cyp2e1, "cyp2e1 readout", "scripts/dab_readout.py"),) if cyp2e1 else ()),
               *(((necrosis, "necrosis call map", "scripts/necrosis_slides.py"),) if necrosis else ()))
     for path, what, builder in inputs:
         if not path.exists():
@@ -187,7 +187,7 @@ def write(polygons: Path, size_um: str, lobules: Path, out: Path, slides: Path, 
                      {**source(lobules), "values": "zonation position, 0 periportal, 1 pericentral"})}
     if cyp2e1:
         maps["cyp2e1"] = (readout_values(cyp2e1, reference, um, position.shape, rows, cols),
-                          {**source(cyp2e1), "values": f"cyp2e1_readout.py position / {POSITION_SCALE}: the DAB between "
+                          {**source(cyp2e1), "values": f"dab_readout.py position / {POSITION_SCALE}: the DAB between "
                                                                 "its window's low (0) and high (1)"})
     if necrosis:
         values, meta = necrosis_values(necrosis, reference, um, origin_rc, rows, cols)
@@ -220,13 +220,13 @@ def main() -> None:
     """Write the scene of one polygons file."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--polygons", type=Path, required=True,
-                        help="the polygons/1 GeoJSON of mesh/polygons.py, meshed by slidesim")
+                        help="the polygons/1 GeoJSON of mesh/polygons.py, meshed by voxstrata")
     parser.add_argument("--size-um", metavar="SMALL:LARGE", required=True,
                         help="element size at the walls and far from them, in um")
     parser.add_argument("--lobules", type=Path, required=True, help="<stem>_lobules.npz of zonation_layers.py")
     parser.add_argument("--slides", type=Path, required=True,
                         help="folder of the H&E slide (OME-Zarr) the lobules file names, for its level-0 pixel size")
-    parser.add_argument("--cyp2e1", type=Path, help="<stem>_cyp2e1_readout.npz of cyp2e1_readout.py, for a cyp2e1 map")
+    parser.add_argument("--cyp2e1", type=Path, help="<stem>_cyp2e1_readout.npz of dab_readout.py, for a cyp2e1 map")
     parser.add_argument("--necrosis", type=Path, help="call map of necrosis_slides.py, for a necrosis map")
     parser.add_argument("--out", type=Path, required=True, help="the scene folder")
     args = parser.parse_args()

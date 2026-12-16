@@ -73,7 +73,7 @@ def scene(tmp_path: Path) -> tuple[Path, dict]:
 
 
 def sample(array: np.ndarray, spec: dict, x: float, y: float) -> float:
-    """Bilinear sample at (x, y) um, as the Map::sample of slidesim."""
+    """Bilinear sample at (x, y) um, as the Map::sample of voxstrata."""
     fx = (x - spec["origin_um"][0]) / spec["um_per_px"]
     fy = (y - spec["origin_um"][1]) / spec["um_per_px"]
     c0, r0 = int(np.floor(fx)), int(np.floor(fy))

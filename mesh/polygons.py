@@ -1,14 +1,13 @@
-"""Masks to tagged polygons (polygons/1) for slidesim's mesher: a mesh_inputs.npz field or section as areas and edges, um.
+"""Masks to tagged polygons (polygons/1) for voxstrata's mesher: a mesh_inputs.npz field or section as areas and edges, um.
 
 Example, on gpu1:
-    cd ~/Projects/slideviz/mesh && ~/.pixi/bin/pixi run --locked python polygons.py \
-        --inputs /data/michelle/mesh_281mg_m1_field_2026-10-25/inputs/281mg_m1_mesh_inputs.npz \
-        --tolerance-um 1 2 4 8 --out /data/michelle/mesh_281mg_m1_field_2026-10-25/polygons
+    cd ~/Projects/slideviz && uv run python mesh/polygons.py \
+        --inputs <run>/inputs/<slide>_mesh_inputs.npz --tolerance-um 1 2 4 8 --out <run>/polygons
 
 Writes one polygons/1 GeoJSON per tolerance: the surviving and necrotic areas (variant follow; plain gives one
 "tissue" area), simplified together so their shared borders stay shared, and the edge chains of every boundary segment
 (necrosis_border, field_cut, portal_wall, central_wall, vessel_wall, section_edge, see edges.py). The chains are cut
-from the simplified rings, so they repeat the areas' vertices exactly, as slidesim's mesher needs.
+from the simplified rings, so they repeat the areas' vertices exactly, as voxstrata's mesher needs.
 """
 
 from __future__ import annotations

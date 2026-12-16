@@ -1,5 +1,26 @@
 {
   "$defs": {
+    "AxialSpec": {
+      "additionalProperties": false,
+      "description": "The axial extent of 3D lobules: a filled volume of height `height_um`, whose vessels are\ncurves through control points displaced by their own jitter at heights `spacing_um` apart\n(the mesh has no planes or layers).",
+      "properties": {
+        "height_um": {
+          "default": 600.0,
+          "description": "Height of the lobules along z in um (default 600), must be > 0.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "spacing_um": {
+          "default": 300.0,
+          "description": "Spacing of the control heights along z in um (default 300), must be > 0; a spacing above\n`height_um` gives one interval.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
     "LengthUnit": {
       "enum": [
         "um"
@@ -102,7 +123,7 @@
         },
         {
           "additionalProperties": false,
-          "description": "Tagged polygons (`polygons/1`), meshed by slidesim with the given size field.",
+          "description": "Tagged polygons (`polygons/1`), meshed by voxstrata with the given size field.",
           "properties": {
             "format": {
               "const": "polygons",
@@ -126,11 +147,22 @@
         },
         {
           "additionalProperties": false,
-          "description": "Parametric hexagonal lobules, generated and meshed by slidesim.",
+          "description": "Parametric hexagonal lobules, generated and meshed by voxstrata.",
           "properties": {
             "area_tag": {
               "description": "Tag of the tissue area; no default.",
               "type": "string"
+            },
+            "axial": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/AxialSpec"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The height and the vessel control heights of 3D lobules, for scenes of dimension 3\n(default: 600 um high, control heights 300 um apart); not allowed in 2D."
             },
             "centre": {
               "additionalProperties": false,
@@ -191,6 +223,17 @@
               "format": "double",
               "type": "number"
             },
+            "mesher": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MesherKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The mesher: in 3D `mmg` (Mmg) or `own` (voxstrata's own isosurface stuffing), the\nenvironment variable `VOXSTRATA_MESHER` over it, absent Mmg; a 2D scene is always meshed\nby voxstrata's own Delaunay mesher (`own` allowed, `mmg` refused)."
+            },
             "outer_tag": {
               "description": "Tag of the outer boundary of the domain; no default.",
               "type": "string"
@@ -219,7 +262,7 @@
             },
             "zonation": {
               "$ref": "#/$defs/ZonationSpec",
-              "description": "The zonation raster generated over the domain; no default for the map id."
+              "description": "The zonation generated on the mesh; no default for the map id."
             }
           },
           "required": [
@@ -231,6 +274,196 @@
             "zonation"
           ],
           "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A liver vessel set, read from its Arrow graphs and meshed by voxstrata. 3D only.",
+          "properties": {
+            "bounds_um": {
+              "description": "Lower and upper corner of the block in um. Given here rather than read from the data,\nbecause the block is deliberately larger than the box the trees were generated in.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "clip": {
+              "description": "Whether a terminal outside `bounds_um` may be cut away. False, the default, refuses such\nbounds instead, because a clipped terminal is a missing boundary condition.",
+              "type": "boolean"
+            },
+            "format": {
+              "const": "vessels",
+              "type": "string"
+            },
+            "mesher": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MesherKind"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The volume mesher: `mmg` (Mmg) or `own` (voxstrata's own isosurface stuffing); the\nenvironment variable `VOXSTRATA_MESHER` overrides it. Absent: Mmg."
+            },
+            "path": {
+              "description": "Path of the directory holding `graphs/`; relative paths resolve against the directory of\nthe scene file (`Scene::load` stores the absolute path).",
+              "type": "string"
+            },
+            "radius_cutoff_um": {
+              "default": 0.0,
+              "description": "Segments thinner than this radius in um are left out of the mesh; 0 keeps every segment.\nA segment a terminal disc sits on is kept whatever this says.",
+              "format": "double",
+              "minimum": 0,
+              "type": "number"
+            },
+            "size": {
+              "$ref": "#/$defs/VesselSize",
+              "description": "The element sizes."
+            },
+            "terminals": {
+              "$ref": "#/$defs/TerminalKind",
+              "description": "Whether a terminal is carved as a bead or is only a point. Absent: `beads`."
+            }
+          },
+          "required": [
+            "format",
+            "path",
+            "bounds_um",
+            "size"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A liver vessel set on a regular voxel grid, run by the voxel engine rather than meshed.\n3D only.",
+          "properties": {
+            "bead_um": {
+              "description": "Beads only: the radius of a bead in um, the larger of it and the terminal's vessel radius\nis used. Absent: the vessel radius.",
+              "exclusiveMinimum": 0,
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "bounds_um": {
+              "description": "Lower and upper corner of the grid's box in um; each extent must be a whole number of\nvoxels.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "carve_lumen": {
+              "description": "Whether the vessels' lumen is taken out of the tissue of the voxels it fills. Absent: true\nwith trees; with beads it must be false (the beads do not simulate the trees).",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "format": {
+              "const": "voxels",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path of the directory holding `graphs/` (the Arrow files of the vessel set); relative\npaths resolve against the directory of the scene file (`Scene::load` stores the absolute\npath).",
+              "type": "string"
+            },
+            "terminal_ball_um": {
+              "description": "Trees only, and required there: the radius in um of the ball of voxels a terminal\nexchanges with.",
+              "exclusiveMinimum": 0,
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "terminals": {
+              "$ref": "#/$defs/VoxelTerminals",
+              "description": "How the terminals meet the tissue: `beads`, voxels held at the terminal pressure and\ninflow concentration as the finite elements' beads, or `trees`, the trees simulated and\neach terminal exchanging with a ball of voxels."
+            },
+            "voxel_um": {
+              "description": "The edge of a voxel in um, must be > 0.",
+              "exclusiveMinimum": 0,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "format",
+            "path",
+            "bounds_um",
+            "voxel_um",
+            "terminals"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A box of tissue without vessels, with a bath or two opposing pressure faces.",
+          "properties": {
+            "bounds_um": {
+              "description": "Lower and upper corners of the tissue in um.",
+              "items": {
+                "items": {
+                  "format": "double",
+                  "type": "number"
+                },
+                "maxItems": 3,
+                "minItems": 3,
+                "type": "array"
+              },
+              "maxItems": 2,
+              "minItems": 2,
+              "type": "array"
+            },
+            "format": {
+              "const": "avascular",
+              "type": "string"
+            },
+            "voxel_um": {
+              "description": "Edge length of a cubic voxel in um.",
+              "exclusiveMinimum": 0,
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "format",
+            "bounds_um",
+            "voxel_um"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "MesherKind": {
+      "description": "The volume mesher of a 3D scene, `mesh.mesher` of a `lobules` or a `vessels` source. Absent,\nMmg meshes the volume. The environment variable `VOXSTRATA_MESHER` (`own` or `mmg`) overrides\nthe scene. A 2D scene is always meshed by voxstrata's own Delaunay mesher: `own` is accepted\nthere and `mmg` refused.",
+      "oneOf": [
+        {
+          "const": "mmg",
+          "description": "Mmg's level-set mode.",
+          "type": "string"
+        },
+        {
+          "const": "own",
+          "description": "voxstrata's own mesher: isosurface stuffing in 3D, Delaunay refinement in 2D.",
+          "type": "string"
         }
       ]
     },
@@ -301,6 +534,21 @@
       ],
       "type": "object"
     },
+    "TerminalKind": {
+      "description": "Whether a terminal is carved into the mesh as a bead, or is only a point a study puts its\ncondition on.\n\nA bead is faithful but costly: it has to be larger than an element to carry a face, so the\nelement count follows the number of terminals rather than the size of the tissue. Points cost\nnothing and leave the mesh independent of the tree, at the price of a terminal that is a\nsource term rather than a boundary.",
+      "oneOf": [
+        {
+          "const": "beads",
+          "description": "A sphere carved out of the tissue, its surface tagged `A_terminal`, `P_terminal` or\n`V_terminal`. The default, so that a scene written before this field keeps its meaning.",
+          "type": "string"
+        },
+        {
+          "const": "points",
+          "description": "No geometry at all: the terminal is a row of the terminal table, and the mesh carries no\nface of it.",
+          "type": "string"
+        }
+      ]
+    },
     "Units": {
       "additionalProperties": false,
       "properties": {
@@ -314,21 +562,61 @@
       ],
       "type": "object"
     },
+    "VesselSize": {
+      "additionalProperties": false,
+      "description": "Element sizes of a vessel mesh in um: `wall_um` at the vessel walls, `interior_um` away from\nthem, with a graded transition that follows each vessel's own radius.",
+      "properties": {
+        "bead_um": {
+          "description": "The radius in um of the sphere each terminal is meshed as, at least the terminal's own\nvessel radius. It is what sets the element size floor of the whole mesh, in place of the\nthinnest vessel in the file. Absent: `wall_um / 0.8`, the thinnest vessel the given wall\nsize can mesh.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "interior_um": {
+          "description": "Element size away from every vessel, must be >= `wall_um`.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        },
+        "wall_um": {
+          "description": "Smallest element size, at the walls of the thinnest vessels, must be > 0.",
+          "exclusiveMinimum": 0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "wall_um",
+        "interior_um"
+      ],
+      "type": "object"
+    },
+    "VoxelTerminals": {
+      "description": "How the terminals of the vessel trees meet the tissue of a voxel grid.",
+      "oneOf": [
+        {
+          "const": "beads",
+          "description": "As the finite elements' beads: every voxel whose centre lies in a terminal's bead is held\nat the pressure of its tree's tag (`A_terminal`, `P_terminal`, `V_terminal`) and, for the\ninflow trees, at the inflow concentration. The trees themselves are not simulated.",
+          "type": "string"
+        },
+        {
+          "const": "trees",
+          "description": "The trees are simulated: their roots carry the tags `A_root`, `P_root` and `V_root`, and\neach terminal exchanges with the blood of the voxels in a ball around it.",
+          "type": "string"
+        }
+      ]
+    },
     "ZonationSpec": {
       "additionalProperties": false,
-      "description": "The zonation map generated for the lobules.",
+      "description": "The zonation map generated for the lobules: `d_p / (d_p + d_c)` (`d_p`, `d_c` the distances\nto the nearest portal and central wall) at the vertices of each mesh level, linear in its\nelements.",
       "properties": {
         "map": {
           "description": "Map id a study refers to: an ASCII letter, then ASCII letters, digits and `_`; must not\nbe the id of an entry of `maps`.",
           "pattern": "^[A-Za-z][A-Za-z0-9_]*$",
           "type": "string"
-        },
-        "um_per_px": {
-          "default": 2.0,
-          "description": "Pixel size in um (default 2), must be > 0.",
-          "exclusiveMinimum": 0,
-          "format": "double",
-          "type": "number"
         }
       },
       "required": [

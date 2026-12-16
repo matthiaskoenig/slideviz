@@ -2,7 +2,7 @@
 
 The areas' rings are the only source of coordinates. Each ring segment is classified (between two areas, on the
 square's sides, around a vessel, the section's edge) and the segments of one tag are joined to chains, so a chain
-repeats the very same vertices as the rings it lies on, which slidesim's mesher requires (no snapping).
+repeats the very same vertices as the rings it lies on, which voxstrata's mesher requires (no snapping).
 """
 
 from __future__ import annotations
