@@ -1,8 +1,8 @@
-"""CYP2E1 landscape and lobule borders on the H&E grid, one map per CYP2E1 slide, for the viewer.
+"""Zonation landscape and lobule borders on the H&E grid, one map per slide of a DAB stain (--stain), for the viewer.
 
-    uv run python scripts/zonation_layers.py --slides /data/michelle/slides --out <new dir> --sheet <png>
+    uv run python scripts/zonation_layers.py --slides <slides> --stain cyp2e1 --out <new dir> --sheet <png>
 
-The CYP2E1 slide is warped onto its H&E partner (rigid plus non-rigid), as cyp2e1_readout.py does, and measured there:
+The stain's slide is warped onto its H&E partner (rigid plus non-rigid), as dab_readout.py does, and measured there:
 DAB optical density smoothed over cells, then the landscape of slideviz.analysis.zonation. Lobules are the watershed
 basins of the landscape's peaks, grown over lumina; a border pixel has another lobule below or to its right. Writes
 <stem>_lobules.npz per slide and the run record.
@@ -57,11 +57,9 @@ def borders(lobules: np.ndarray) -> np.ndarray:
 
 def save_layers(path: Path, land: zonation.Landscape, port: zonation.Portality, inside: np.ndarray, um: float,
                 offset: float, extra: dict) -> None:
-    """The map file: the landscape on its own grid, and the position and lumen classes on the working grid.
-
-    The working grid is the H&E level the slide was measured on, so its pixel (0, 0) is centred at the origin of
-    the H&E frame, as in frame() of mesh/edges.py. Position is NaN outside the section outline.
-    """
+    """The map file: the landscape on its own grid, and the position and lumen classes on the working grid."""
+    # the working grid is the H&E level the slide was measured on: its pixel (0, 0) is centred at the H&E frame's
+    # origin, as in frame() of mesh/edges.py; position is NaN outside the section outline
     np.savez_compressed(
         path, landscape=np.where(land.solid, land.field, np.nan).astype(np.float32),
         peaks=land.peaks.astype(np.int32), valleys=land.valleys.astype(np.int32),
@@ -71,7 +69,7 @@ def save_layers(path: Path, land: zonation.Landscape, port: zonation.Portality, 
 
 
 def measure(job: tuple) -> dict:
-    """One CYP2E1 slide: landscape, lobule borders, peaks and valleys on its H&E partner's grid."""
+    """One DAB slide: landscape, lobule borders, peaks and valleys on its H&E partner's grid."""
     stem, slides, out, provenance = job
     registration = Registration.model_validate(read_sidecar(slides, stem)["registration"])
     field = load_field(slides, registration)
@@ -148,7 +146,7 @@ def panel(image: np.ndarray) -> Image.Image:
 
 
 def write_sheet(results: list[dict], path: Path) -> None:
-    """One PNG: the CYP2E1 on the H&E grid with the borders beside the landscape with the borders, per slide."""
+    """One PNG: the DAB slide on the H&E grid with the borders beside the landscape with the borders, per slide."""
     rows = math.ceil(len(results) / COLUMNS)
     sheet = Image.new("RGB", (COLUMNS * 2 * PANEL_PX, rows * (PANEL_PX + CAPTION_PX)), "white")
     draw = ImageDraw.Draw(sheet)
@@ -162,9 +160,10 @@ def write_sheet(results: list[dict], path: Path) -> None:
 
 
 def main() -> None:
-    """Measure every CYP2E1 slide in --slides and write the maps, the record and the sheet."""
+    """Measure every slide of --stain in --slides and write the maps, the record and the sheet."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--slides", type=Path, required=True)
+    parser.add_argument("--slides", type=Path, required=True, help="slides with their sidecars")
+    parser.add_argument("--stain", required=True, help="the sidecars' stain, e.g. cyp2e1 or cyp1a2")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--blocks", nargs="*", help="only stems containing one of these")
     parser.add_argument("--workers", type=int, default=10)
@@ -178,13 +177,15 @@ def main() -> None:
                 | {name: getattr(tissue, name) for name in TISSUE_SETTINGS}
                 | {"HOLE_UM": HOLE_UM, "LOW_PCT": LOW_PCT, "HIGH_PCT": HIGH_PCT})
     jobs = []
-    for path in slide_paths(args.slides, "*_cyp2e1"):
+    for path in slide_paths(args.slides):
         stem = slide_stem(path)
+        if read_sidecar(args.slides, stem).get("stain") != args.stain:
+            continue
         if args.blocks and not any(block in stem for block in args.blocks):
             continue
         jobs.append((stem, args.slides, args.out, {"code": code, "settings": settings}))
     if not jobs:
-        raise SystemExit(f"no CYP2E1 slides in {args.slides}")
+        raise SystemExit(f"no {args.stain} slides in {args.slides}")
 
     with Pool(min(args.workers, len(jobs))) as pool:
         results = pool.map(measure, jobs)
@@ -193,7 +194,8 @@ def main() -> None:
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
         "code": code,
         "slides": str(args.slides),
-        "method": "CYP2E1 landscape and watershed lobule borders on the H&E grid, rigid plus non-rigid registration",
+        "stain": args.stain,
+        "method": "DAB landscape and watershed lobule borders on the H&E grid, rigid plus non-rigid registration",
         "map": "landscape float32 (DAB OD, NaN outside solid tissue), border uint8, peaks and valleys as landscape "
                "(row, col); pixel (r, c) is centred at offset_um + (r, c) * um_per_px in H&E level 0 um; position "
                "float32 and lumen_class uint8 on the working grid (working_um_per_px, working_origin_um)",

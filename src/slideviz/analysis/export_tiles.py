@@ -13,7 +13,8 @@ from PIL import Image
 
 from slideviz.analysis.annotation import cvat_polygons, label_grid, read_overview
 from slideviz.analysis.tiling import TARGET_UM_PER_PX, TILE_UM, build_grid, read_tile
-from slideviz.io.reader import open_slide
+from slideviz.data.registration import read_sidecar
+from slideviz.io.reader import find_slide, open_slide, slide_stem
 
 log = logging.getLogger(__name__)
 
@@ -25,7 +26,7 @@ class Row:
     tile: str  # filename, relative to the tile directory
     slide: str
     animal: str  # split key
-    dose_mg: int
+    dose_mg: float | None
     row: int
     col: int
     y: int  # top-left pixel on `level`
@@ -36,15 +37,10 @@ class Row:
     necrosis: float  # fraction of the tile inside an annotation polygon
 
 
-def animal_of(slide: str) -> str:
-    """The animal a slide name belongs to, as dose plus individual."""
-    parts = slide.split("_")
-    return f"{parts[2]}_{parts[3]}"  # mouse_apap_281mg_m1_he -> 281mg_m1
-
-
-def dose_of(slide: str) -> int:
-    """Dose in mg/kg, read from the slide name."""
-    return int(slide.split("_")[2].removesuffix("mg"))
+def animal_key(sidecar: dict) -> str:
+    """A slide's animal from its sidecar: <dose>mg_<animal_id>, or the animal id alone for a slide without a dose."""
+    dose = sidecar.get("dose_mg_per_kg")
+    return sidecar["animal_id"] if dose is None else f"{dose:g}mg_{sidecar['animal_id']}"
 
 
 def export_slide(
@@ -61,8 +57,9 @@ def export_slide(
     grid = build_grid(slide_path, scene, tile_um=tile_um, target_um_per_px=target_um_per_px)
     labels = label_grid(grid, polygons, overview)
 
-    slide = slide_path.name.split(".")[0]
-    animal, dose = animal_of(slide), dose_of(slide)
+    slide = slide_stem(slide_path)
+    sidecar = read_sidecar(slide_path.parent, slide)
+    animal, dose = animal_key(sidecar), sidecar.get("dose_mg_per_kg")
     tile_dir = out_dir / "tiles" / animal
     tile_dir.mkdir(parents=True, exist_ok=True)
 
@@ -148,7 +145,7 @@ def export_annotated(
             )
         polygons = [cvat_polygons(p["points"]) for p in record["polygons"]]
         rows += export_slide(
-            slide_dir / f"{slide}.ome.tiff", polygons, overview, out_dir, rewrite=rewrite,
+            find_slide(slide_dir, slide), polygons, overview, out_dir, rewrite=rewrite,
             tile_um=tile_um, target_um_per_px=target_um_per_px,
         )
 

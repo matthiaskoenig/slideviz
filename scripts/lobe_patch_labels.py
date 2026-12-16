@@ -7,7 +7,7 @@
 --tiles holds every lobe's non-overlapping tiles (export_field_tiles.py --slide, stride the tile edge). --labels holds
 one <animal>_<lobe>.npz per lobe in lobe_first_checked/ (first: necrosis), masks/ (measured: inside the outline,
 outside lumina) and liver/ (the liver mask), all on one grid per lobe, a cell being `down` px of the tiles' level.
-Each tile slide is joined to its lobe by name (mouse_apap_300mg_apap-01_lll_he gives apap-01_lll); the run stops when a
+Each tile slide is joined to its lobe by its sidecar (apap-01 and LLL give apap-01_lll); the run stops when a
 label file names another slide or grid, a lobe has no tiles, or tiles have no lobe. A patch of the encoder's 28 x 28
 grid is 1 when at least HALF of it lies inside the label, 0 when at least HALF is measured liver outside the label,
 -1 (left out) otherwise; a patch whose centre lies within --band-um of the label's edge is -1. Lobes in --leave-out
@@ -42,9 +42,10 @@ FOLDERS = {"first": "lobe_first_checked", "measured": "masks", "liver": "liver"}
 GRID_TOLERANCE = 0.01  # relative, the label cell against the tiles' level px times down
 
 
-def lobe_of(slide: str) -> str:
-    """The lobe file stem of a slide stem: mouse_apap_300mg_apap-01_lll_he gives apap-01_lll."""
-    return slide.removesuffix("_he").split("_", 3)[3]
+def lobe_of(slides: Path, slide: str) -> str:
+    """The lobe file stem of a slide from its sidecar: <animal_id>_<lobe>, the lobe in lower case."""
+    sidecar = he_slide(slides, slide)[1]
+    return f"{sidecar['animal_id']}_{sidecar['lobe'].lower()}"
 
 
 def sha256(path: Path) -> str:
@@ -76,8 +77,8 @@ def read_lobe(labels: Path, lobe: str, slide: str) -> tuple[dict[str, np.ndarray
 
 def lobe_patches(slides: Path, slide: str, rows: list[dict], masks: dict[str, np.ndarray], meta: dict,
                  band_um: float) -> dict[str, np.ndarray]:
-    """Per tile of one lobe: the share of each patch inside the label and in measured liver, its centre's distance
-    to the label's edge in um, and its label."""
+    """Per tile of one lobe: each patch's share inside the label and in measured liver, edge distance and label."""
+    # the edge distance is the patch centre's distance to the label's edge in um
     (level,) = {r["level"] for r in rows}
     (size,) = {r["size_px"] for r in rows}
     down = int(meta["down"])
@@ -142,7 +143,7 @@ def main() -> None:
     by_slide: dict[str, list[dict]] = {}
     for row in manifest["tiles"]:
         by_slide.setdefault(row["slide"], []).append(row)
-    lobes = {lobe_of(s): s for s in by_slide}
+    lobes = {lobe_of(slides, s): s for s in by_slide}
     if len(lobes) != len(by_slide):
         raise SystemExit("two tile slides give the same lobe name")
     files = {p.stem for p in (args.labels / FOLDERS["first"]).glob("*.npz")}

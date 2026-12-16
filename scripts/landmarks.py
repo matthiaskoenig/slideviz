@@ -1,12 +1,14 @@
 """Hand landmarks for registration error: place matching points, then score the transforms.
 
-    uv run python scripts/landmarks.py place 281mg_m2 --slides <APAP_tiff> --out <landmarks>
-    uv run python scripts/landmarks.py score --slides <APAP_tiff> --out <landmarks> \
+    uv run python scripts/landmarks.py place 281mg_m2 --stain cyp2e1 --slides <slides> --out <landmarks>
+    uv run python scripts/landmarks.py score --slides <slides> --out <landmarks> \
         --fields density=<nonrigid dir> haematoxylin=<nonrigid dir>
-    uv run python scripts/landmarks.py cache 281mg_m2 375mg_m3 --slides <APAP_tiff> --out <landmarks>
+    uv run python scripts/landmarks.py cache 281mg_m2 375mg_m3 --stain cyp2e1 --slides <slides> --out <landmarks>
 
-Points are stored as level-0 (row, col) pixels in each slide's own frame; pair i is the
-i-th H&E point with the i-th CYP2E1 point.
+A block's slides come from the sidecars: the slide of --stain whose serial block contains the block name, and the
+reference its registration names. Points are stored as level-0 (row, col) pixels in each slide's own frame, under
+"he" for the reference and the stain's name for the moving slide; pair i is the i-th reference point with the i-th
+moving point.
 """
 
 from __future__ import annotations
@@ -19,8 +21,8 @@ import numpy as np
 
 from slideviz.analysis.tiling import pick_level_um
 from slideviz.data.registration import napari_affine, read_sidecar
-from slideviz.data.schema import Registration
-from slideviz.io.reader import find_slide, open_slide
+from slideviz.data.schema import Registration, stain_label
+from slideviz.io.reader import find_slide, open_slide, slide_paths, slide_stem
 
 VIEW_UM_PER_PX = 1.8
 CACHE = Path.home() / ".cache" / "slideviz" / "landmarks"
@@ -42,28 +44,44 @@ def view(slides: Path, slide: str) -> tuple[np.ndarray, float, float]:
     return image, info.pixel_size_um, factor
 
 
-def place(block: str, slides: Path, out: Path) -> None:
-    """Open H&E and rigidly placed CYP2E1 side by side; clicks alternate between their points layers."""
+def block_slides(slides: Path, block: str, stain: str) -> tuple[str, str]:
+    """A block's reference and moving slide: the slide of `stain` in the block, and its registration's reference."""
+    for path in slide_paths(slides):
+        sidecar = read_sidecar(slides, slide_stem(path))
+        if sidecar.get("stain") == stain and block in (sidecar.get("serial_block") or ""):
+            return sidecar["registration"]["reference"], slide_stem(path)
+    raise SystemExit(f"no registered {stain} slide of block {block} in {slides}")
+
+
+def label(slides: Path, slide: str) -> str:
+    """A slide's stain as a layer name."""
+    stain = read_sidecar(slides, slide)["stain"]
+    return stain_label(stain)
+
+
+def place(block: str, stain: str, slides: Path, out: Path) -> None:
+    """Open the reference and the rigidly placed moving slide side by side; clicks alternate between their points."""
     import napari
 
-    he, cyp = f"mouse_apap_{block}_he", f"mouse_apap_{block}_cyp2e1"
+    he, cyp = block_slides(slides, block, stain)
+    he_name, cyp_name = label(slides, he), label(slides, cyp)
     he_image, he_um, he_factor = view(slides, he)
     cyp_image, cyp_um, cyp_factor = view(slides, cyp)
     registration = Registration(**read_sidecar(slides, cyp)["registration"])
     affine = napari_affine(registration, he_um, cyp_um)
 
     path = out / f"{block}.json"
-    stored = json.loads(path.read_text()) if path.exists() else {"he": [], "cyp2e1": []}
+    stored = json.loads(path.read_text()) if path.exists() else {"he": [], stain: []}
 
     viewer = napari.Viewer()
-    viewer.add_image(he_image, name="H&E", rgb=True, scale=(he_um * he_factor,) * 2)
-    he_points = viewer.add_points(np.array(stored["he"]).reshape(-1, 2), name="H&E points",
+    viewer.add_image(he_image, name=he_name, rgb=True, scale=(he_um * he_factor,) * 2)
+    he_points = viewer.add_points(np.array(stored["he"]).reshape(-1, 2), name=f"{he_name} points",
                                   scale=(he_um,) * 2, size=POINT_UM / he_um,
                                   face_color="lime", border_color="black")
-    viewer.add_image(cyp_image, name="CYP2E1", rgb=True, scale=(cyp_um * cyp_factor,) * 2,
+    viewer.add_image(cyp_image, name=cyp_name, rgb=True, scale=(cyp_um * cyp_factor,) * 2,
                      affine=affine)
-    cyp_points = viewer.add_points(np.array(stored["cyp2e1"]).reshape(-1, 2),
-                                   name="CYP2E1 points", scale=(cyp_um,) * 2, affine=affine,
+    cyp_points = viewer.add_points(np.array(stored[stain]).reshape(-1, 2),
+                                   name=f"{cyp_name} points", scale=(cyp_um,) * 2, affine=affine,
                                    size=POINT_UM / cyp_um, face_color="magenta",
                                    border_color="black")
     for layer in (he_points, cyp_points):
@@ -73,20 +91,20 @@ def place(block: str, slides: Path, out: Path) -> None:
     viewer.grid.stride = 2  # each image with its points in one panel
 
     def following():
-        """The points layer the next click belongs to: CYP2E1 while it trails H&E."""
+        """The points layer the next click belongs to: the moving slide while it trails the reference."""
         return cyp_points if len(he_points.data) > len(cyp_points.data) else he_points
 
     def show() -> None:
         """Put the pair count and the side to click next in the window title."""
         pairs = min(len(he_points.data), len(cyp_points.data))
-        side = "CYP2E1 (right)" if following() is cyp_points else "H&E (left)"
+        side = f"{cyp_name} (right)" if following() is cyp_points else f"{he_name} (left)"
         viewer.title = f"{block}: {pairs} pairs, click {side} next"
 
     def save(event=None) -> None:
         """Write both point lists and pass the next click to the other image."""
-        record = {"block": block, "he_slide": he, "cyp2e1_slide": cyp,
+        record = {"block": block, "stain": stain, "he_slide": he, f"{stain}_slide": cyp,
                   "he": he_points.data.round(1).tolist(),
-                  "cyp2e1": cyp_points.data.round(1).tolist()}
+                  stain: cyp_points.data.round(1).tolist()}
         out.mkdir(parents=True, exist_ok=True)
         path.write_text(json.dumps(record, indent=1) + "\n")
         if event is not None and event.action == "added":
@@ -117,22 +135,24 @@ def score(slides: Path, out: Path, fields: dict[str, Path]) -> None:
     rows = []
     for path in sorted(out.glob("*.json")):
         record = json.loads(path.read_text())
-        pairs = min(len(record["he"]), len(record["cyp2e1"]))
+        stain = record.get("stain", "cyp2e1")  # records without a stain field hold CYP2E1 points
+        moving = record[f"{stain}_slide"]
+        pairs = min(len(record["he"]), len(record[stain]))
         if pairs == 0:
             continue
         he_um = level0_um(slides, record["he_slide"])
-        cyp_um = level0_um(slides, record["cyp2e1_slide"])
+        cyp_um = level0_um(slides, moving)
         p = np.array(record["he"])[:pairs, ::-1]  # (x, y) reference px
-        q = np.array(record["cyp2e1"])[:pairs, ::-1]  # (x, y) moving px
+        q = np.array(record[stain])[:pairs, ::-1]  # (x, y) moving px
 
         errors = {}
         for name, directory in {"rigid": None, **fields}.items():
             if directory is None:
                 matrix = np.array(Registration(
-                    **read_sidecar(slides, record["cyp2e1_slide"])["registration"]).matrix)
+                    **read_sidecar(slides, moving)["registration"]).matrix)
                 shifted = p
             else:
-                with np.load(directory / f"{record['cyp2e1_slide']}_nonrigid.npz") as stored:
+                with np.load(directory / f"{moving}_nonrigid.npz") as stored:
                     field = {k: stored[k] for k in ("dx_um", "dy_um", "matrix")}
                     field["grid_um_per_px"] = float(stored["grid_um_per_px"])
                 matrix = field["matrix"]
@@ -167,21 +187,24 @@ def main() -> None:
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("command", choices=("place", "score", "cache"))
     parser.add_argument("block", nargs="*", help="e.g. 281mg_m2")
-    parser.add_argument("--slides", type=Path, required=True)
+    parser.add_argument("--slides", type=Path, required=True, help="slides with their sidecars")
+    parser.add_argument("--stain", default=None, help="place and cache: the moving slide's stain, e.g. cyp2e1")
     parser.add_argument("--out", type=Path, required=True, help="landmark directory")
     parser.add_argument("--fields", nargs="*", default=[],
                         help="name=directory of <slide>_nonrigid.npz")
     args = parser.parse_args()
 
     if args.command == "place":
-        if len(args.block) != 1:
-            parser.error("place takes exactly one block")
-        place(args.block[0], args.slides, args.out)
+        if len(args.block) != 1 or not args.stain:
+            parser.error("place takes exactly one block and --stain")
+        place(args.block[0], args.stain, args.slides, args.out)
     elif args.command == "cache":
+        if not args.stain:
+            parser.error("cache takes --stain")
         for block in args.block:
-            for stain in ("he", "cyp2e1"):
-                view(args.slides, f"mouse_apap_{block}_{stain}")
-                print(f"cached {block} {stain}", flush=True)
+            for slide in block_slides(args.slides, block, args.stain):
+                view(args.slides, slide)
+                print(f"cached {slide}", flush=True)
     else:
         fields = dict(item.split("=", 1) for item in args.fields)
         score(args.slides, args.out, {k: Path(v) for k, v in fields.items()})

@@ -1,7 +1,7 @@
 """Write annotated tiles and their manifest for the embedding stage.
 
     uv run python scripts/export_tiles.py --annotations <cvat_polygons.json> \
-        --slides <APAP_tiff> --overviews <annotation_overviews> --out <tiles>
+        --slides <slides> --overviews <annotation_overviews> --out <tiles>
 """
 
 from __future__ import annotations
@@ -18,7 +18,7 @@ def main() -> None:
     """Export every annotated slide's tiles."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--annotations", type=Path, required=True, help="CVAT polygon export")
-    parser.add_argument("--slides", type=Path, required=True, help="directory of OME-TIFFs")
+    parser.add_argument("--slides", type=Path, required=True, help="directory of the slides and their sidecars")
     parser.add_argument("--overviews", type=Path, required=True, help="overview PNG sidecars")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--confirmed-empty", type=Path, default=None,

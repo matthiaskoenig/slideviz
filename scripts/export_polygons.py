@@ -1,6 +1,6 @@
 """Export every annotation polygon, with its source, from CVAT's database to JSON.
 
-    python3 scripts/export_polygons.py <out.json>
+    python3 scripts/export_polygons.py <out.json> --task "necrosis overview"
 """
 
 from __future__ import annotations
@@ -12,12 +12,12 @@ from pathlib import Path
 
 CVAT = Path.home() / "Projects" / "cvat"
 
-# runs inside cvat_server
+# runs inside cvat_server; TASK_NAME stands for the task's name as a Python string
 SCRIPT = """
 import json
 from cvat.apps.engine.models import Image, LabeledShape, Task
 
-task = Task.objects.get(name="necrosis overview")
+task = Task.objects.get(name=TASK_NAME)
 images = {i.frame: i for i in Image.objects.filter(data=task.data)}
 
 slides = {}
@@ -47,11 +47,12 @@ def main() -> None:
     """Read the polygons out of CVAT and write them to one file."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
+    parser.add_argument("--task", required=True, help="the CVAT task's name")
     args = parser.parse_args()
 
     result = subprocess.run(
         ["docker", "compose", "exec", "-T", "cvat_server",
-         "python3", "/home/django/manage.py", "shell", "-c", SCRIPT],
+         "python3", "/home/django/manage.py", "shell", "-c", SCRIPT.replace("TASK_NAME", json.dumps(args.task))],
         cwd=CVAT, capture_output=True, text=True, check=True,
     )
     slides = json.loads(result.stdout.strip().splitlines()[-1])
@@ -63,12 +64,12 @@ def main() -> None:
     print(f"{total} polygons across {len(slides)} slides -> {args.out}")
     for key in sorted(slides):
         record = slides[key]
-        name = key.replace("mouse_apap_", "").replace("_he_s0.png", "")
+        name = Path(key).stem
         counts: dict[str, int] = {}
         for polygon in record["polygons"]:
             counts[polygon["source"]] = counts.get(polygon["source"], 0) + 1
         detail = ", ".join(f"{n} {s}" for s, n in sorted(counts.items()))
-        print(f"  {name:<12} {len(record['polygons']):>4}  ({detail})")
+        print(f"  {name:<28} {len(record['polygons']):>4}  ({detail})")
 
 
 if __name__ == "__main__":
