@@ -48,6 +48,19 @@ class Stain(StrEnum):
     CYP3A4 = "cyp3a4"
 
 
+# the chromogen of each IHC stain, and the stains that mark nuclei; H&E has no chromogen
+CHROMOGEN = {Stain.CYP2E1: "dab", Stain.CYP1A2: "dab", Stain.HMGB1: "dab", Stain.GS: "dab", Stain.CYP2D6: "dab",
+             Stain.CYP3A4: "dab"}
+NUCLEAR = (Stain.HMGB1,)
+# cytoplasmic DAB stains, the stains the flattening fields and the zonation readouts take
+DAB_STAINS = tuple(s.value for s, c in CHROMOGEN.items() if c == "dab" and s not in NUCLEAR)
+
+
+def stain_label(stain: str) -> str:
+    """How a stain is written for people: H&E, else its name in capitals."""
+    return "H&E" if stain == Stain.HE.value else stain.upper()
+
+
 class Condition(StrEnum):
     """What the study did to the animal or the liver, one word set across studies."""
 
@@ -57,7 +70,7 @@ class Condition(StrEnum):
     MACHINE_PERFUSION = "machine perfusion"
 
 
-# the conditions that name a substance, so they need one
+# conditions that require a substance
 SUBSTANCES = {Condition.APAP}
 
 
@@ -150,11 +163,11 @@ class LayerKind(StrEnum):
     PRENECROSIS_SCORE = "prenecrosis_score"  # scripts/necrosis_slides.py edge-snapped pre-necrosis score
     PATCH_MAP = "patch_map"  # ml/predict_slide_patches.py mean patch score per stage, the call maps' input
     ATTENTION = "attention"  # ml/predict_slide_patches.py encoder attention, same pass as the patch map
-    DAB_READOUT = "dab_readout"  # scripts/cyp2e1_readout.py gradient of a DAB slide (CYP2E1, CYP1A2, HMGB1, GS, ...)
-    LOBULES = "lobules"  # scripts/zonation_layers.py landscape and lobule borders of a CYP2E1 slide
+    DAB_READOUT = "dab_readout"  # scripts/dab_readout.py gradient of a DAB slide (CYP2E1, CYP1A2, HMGB1, GS, ...)
+    LOBULES = "lobules"  # scripts/zonation_layers.py landscape and lobule borders of a DAB slide
     SIMULATED_NECROSIS = "simulated_necrosis"  # SPT simulation layers on the CYP2E1 readout's grid
     FAT_MAP = "fat_map"  # steatosis readout classes, macro and micro fat
-    NECROSIS_LABEL = "necrosis_label"  # her checked necrosis label
+    NECROSIS_LABEL = "necrosis_label"  # the checked necrosis label
     NOT_LIVER = "not_liver"  # tissue the liver check marks as not liver
     LUMEN = "lumen"  # scripts/necrosis_lumen.py lumen mask, named by the animal
 

@@ -23,10 +23,10 @@ TARGET_EDGE_PX = 600
 
 CLOSING_RADIUS = 3  # bridges the gaps torn sections leave along their edge
 SPECKLE_PX = 2000  # dust and pen marks, at the working level
-HOLE_PX = 2000  # vessel lumina and tears, filled so the mask is solid
+HOLE_PX = 2000  # vessel lumina and tears up to this size, filled
 KEEP_FRACTION = 0.05  # a piece this much of the largest is a real fragment
 
-# Working-resolution mask, sizes in um so they hold at any level
+# Working-resolution mask, sizes in um
 LUMEN_OPEN_UM = 4  # nucleus-sized gaps in pale tissue open away, lumina survive
 LUMEN_MIN_UM2 = 500  # smaller glass-like patches stay tissue
 RIM_UM = 50  # the section edge carries a staining artefact
@@ -40,6 +40,9 @@ def pick_level(levels: list[da.Array], target_edge_px: int = TARGET_EDGE_PX) -> 
 
 def mask_from_level(level: np.ndarray) -> np.ndarray:
     """Boolean tissue mask for one RGB zoom level."""
+    if level.ndim != 3 or level.shape[-1] not in (3, 4) or level.dtype != np.uint8:
+        raise ValueError(f"a {level.dtype} level of shape {level.shape} is not RGB brightfield; tissue masks read "
+                         "8-bit RGB")
     white = (level == 255).all(axis=-1)  # synthetic, written where the grid was not scanned
     rest = ~white
     if not rest.any():
@@ -60,7 +63,7 @@ def crop_liver(level: np.ndarray, crop: dict | None, um_per_px: float) -> np.nda
     """A liver-only crop's liver on one RGB level, neither its fill nor synthetic white, shrunk by its grow; else None."""
     if not crop or "fill" not in crop:
         return None
-    # the warp rounds, so the fill stays exact on a registered level too
+    # the fill is exact on a registered level too: the warp rounds
     rgb = level[..., :3]
     kept = ~(rgb == np.asarray(crop["fill"], dtype=rgb.dtype)).all(axis=-1) & ~(rgb == 255).all(axis=-1)
     radius = round(float(crop.get("liver", {}).get("grow_um", 0.0)) / um_per_px)

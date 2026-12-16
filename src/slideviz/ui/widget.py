@@ -36,7 +36,7 @@ from slideviz.analysis.dab import (
     STEPS,
     gradient_steps,
 )
-from slideviz.analysis.flatten import DAB_STAINS, FLATTEN_DIR, flatten_levels
+from slideviz.analysis.flatten import FLATTEN_DIR, flatten_levels
 from slideviz.analysis.flatten import load as load_flattening
 from slideviz.analysis.masked import to_rgba
 from slideviz.analysis.outline import grade
@@ -53,7 +53,16 @@ from slideviz.analysis.tissue import mask_from_level, pick_level
 from slideviz.analysis.warp import load_field, nonrigid_levels
 from slideviz.data.catalog import query, slide_path
 from slideviz.data.registration import find_sidecar, napari_affine
-from slideviz.data.schema import LOBE_ORDER, Registration, Slide, lobe_rank
+from slideviz.data.schema import (
+    CHROMOGEN,
+    DAB_STAINS,
+    LOBE_ORDER,
+    NUCLEAR,
+    Registration,
+    Slide,
+    lobe_rank,
+    stain_label,
+)
 from slideviz.io.reader import open_slide
 from slideviz.settings import settings
 
@@ -75,15 +84,12 @@ ORDER BY study, species, condition != 'control', condition, dose_mg_per_kg, diet
          lobe, serial_block
 """
 
-# the stain that every other one is registered to, so it goes in first and untransformed
+# the stain every other one is registered to, added first, untransformed
 REFERENCE_STAIN = "he"
 
 # where a layer keeps its unmasked pyramids, raw and evened, so the toggles can swap data
 SOURCE_LEVELS = "slideviz_levels"
 EVENED_LEVELS = "slideviz_evened_levels"
-
-# how a stain is written in layer names, the info panel and the activity line
-STAIN_NAMES = {"he": "H&E", "cyp2e1": "CYP2E1", "cyp1a2": "CYP1A2", "hmgb1": "HMGB1"}
 
 # where a layer keeps its own placement (its registration, or none), so turning the view composes on top of it
 BASE_AFFINE = "slideviz_base_affine"
@@ -109,14 +115,14 @@ FAT_RECORDS = "steatosis_slides*.json"
 READOUT_NAME = "readout"
 
 # stains whose stored readout is shown; a nuclear stain is marked so in its layer name and info line
-READOUT_STAINS = (*DAB_STAINS, "hmgb1")
-NUCLEAR_STAINS = ("hmgb1",)
+READOUT_STAINS = tuple(s.value for s, c in CHROMOGEN.items() if c == "dab")
+NUCLEAR_STAINS = tuple(s.value for s in NUCLEAR)
 
-# stored gradient map of a DAB slide, from scripts/cyp2e1_readout.py
+# stored gradient map of a DAB slide, from scripts/dab_readout.py
 READOUT_SUFFIX = "_readout.npz"
 
 # that run's per-slide numbers, beside the maps; a rerun is added under a dated name, and the newest is shown
-READOUT_RECORDS = "cyp2e1_readout*.json"
+READOUT_RECORDS = ("dab_readout*.json", "cyp2e1_readout*.json")  # run records under the current and the old name
 
 # necrosis_slides.py output beside the predictions: the necrosis map per slide or animal and the run's areas
 NECROSIS_SUFFIX = "_necrosis.npz"
@@ -167,18 +173,16 @@ ATTENTION_SHOWN_LOG2 = (-2.0, 2.0)  # a quarter to four times an even spread ove
 ATTENTION_OPACITY = 0.8
 
 # class maps beside the predictions, per H&E slide on one of its pyramid levels (classes: 0 clear, k in colour k):
-# suffix -> (what the layer shows, RGB per class); the fat map of the steatosis readout, her checked necrosis label
-# and the not-liver tissue of the liver check
+# suffix -> (what the layer shows, RGB per class); the fat map of the steatosis readout and the checked necrosis label
 CLASS_MAPS = {
     "_steatosis_view.npz": ("fat, blue macro, orange micro (transformer)", [(0, 114, 178), (230, 159, 0)]),
     "_necrosis_label.npz": ("necrosis label (checked)", [(213, 94, 0)]),
-    "_not_liver.npz": ("not liver (probe)", [(110, 110, 110)]),
 }
 CLASS_OPACITY = 0.42
 
-# scripts/zonation_layers.py output beside the predictions, per DAB slide: the CYP2E1 landscape and its lobule borders
+# scripts/zonation_layers.py output beside the predictions, per DAB slide: its landscape and lobule borders
 LOBULES_SUFFIX = "_lobules.npz"
-BORDERS_NAME = "lobule borders (from CYP2E1)"
+BORDERS_NAME = "lobule borders (from {stain})"
 BORDER_COLOURS = Colormap([[0.0, 0.0, 0.0, 0.0], [0.0, 0.0, 0.0, 1.0]], interpolation="zero", name="lobule borders")
 
 # Filter label to the column it restricts, top to bottom; each offers the values left by the picks above it.
@@ -209,7 +213,7 @@ def scan_label(row) -> str:
 
 def stain_name(stain: str) -> str:
     """How a stain is written in layer names and the info panel."""
-    return STAIN_NAMES.get(stain, stain.upper())
+    return stain_label(stain)
 
 
 def readout_label(stain: str) -> str:
@@ -306,7 +310,7 @@ def registration_lines(registration: Registration) -> list[str]:
     return lines
 
 
-def lobule_borders(path: Path, animal: str, sha256: str | None) -> Image:
+def lobule_borders(path: Path, animal: str, stain: str, sha256: str | None) -> Image:
     """The stored lobule borders of one slide as a layer of black lines, on its H&E partner's grid."""
     import numpy as np
 
@@ -316,7 +320,8 @@ def lobule_borders(path: Path, animal: str, sha256: str | None) -> Image:
         border = stored["border"]
         um, offset = float(stored["um_per_px"]), float(stored["offset_um"])
     # border pixel (r, c) is centred at offset + (r, c) * um in the H&E frame
-    return Image(border, name=layer_name(animal, BORDERS_NAME), colormap=BORDER_COLOURS, contrast_limits=(0, 1),
+    name = layer_name(animal, BORDERS_NAME.format(stain=stain_name(stain)))
+    return Image(border, name=name, colormap=BORDER_COLOURS, contrast_limits=(0, 1),
                  scale=(um, um), translate=(offset, offset), units="um", interpolation2d="nearest",
                  blending=FLAT_BLENDING)
 
@@ -589,7 +594,7 @@ class SlideList(QWidget):
 
     @classmethod
     def _block_slides(cls, directory: str, block: str) -> list:
-        """Every slide of one block, the slide its registrations name as reference first (else the H&E), so it is layer zero."""
+        """Every slide of one block, the slide its registrations name as reference first (else the H&E), layer zero."""
         rows = query(
             f"{SELECT_SQL} WHERE directory = ? AND serial_block = ? {ORDER_SQL}",
             (directory, block),
@@ -691,11 +696,12 @@ class SlideList(QWidget):
         return lines
 
     def _readout_record(self, data: str) -> dict:
-        """The newest CYP2E1 readout run's record beside a data folder, read once and kept."""
+        """The newest DAB readout run's record beside a data folder, read once and kept."""
         if data not in self._readout:
             newest: dict = {}
             directory = settings.predictions_dir(Path(data))
-            paths = sorted(directory.glob(READOUT_RECORDS)) if directory is not None and directory.is_dir() else []
+            listed = directory is not None and directory.is_dir()
+            paths = sorted(p for pattern in READOUT_RECORDS for p in directory.glob(pattern)) if listed else []
             for path in paths:
                 try:
                     record = json.loads(path.read_text())
@@ -830,7 +836,7 @@ class SlideList(QWidget):
         flat = self._flattening(path.parent, slide_key) if info.n_scenes == 1 else None
         if flat is not None:
             pyramids[EVENED_LEVELS] = flatten_levels(levels, flat, info.pixel_size_um)
-        # applied always, so one slide has one appearance for everyone who opens it
+        # applied always: one slide has one appearance for everyone who opens it
         pyramids = {key: self._matched(p, slide_key, row["directory"]) for key, p in pyramids.items()}
         stain = stain_name(row["stain"])
         # a scene number only means something on the files that hold more than one
@@ -939,7 +945,7 @@ class SlideList(QWidget):
         return to_rgba(levels, mask)
 
     def _apply_display(self) -> None:
-        """Re-pick every open layer's pyramid, so the checkboxes act on what is already shown."""
+        """Re-pick every open layer's pyramid; the checkboxes act on what is already shown."""
         for layer in self.viewer.layers:
             if SOURCE_LEVELS not in layer.metadata:  # a layer this widget did not load
                 continue
@@ -1097,7 +1103,7 @@ class SlideList(QWidget):
             try:
                 registration = self._registration(row)
                 sha256 = registration.nonrigid.sha256 if registration and registration.nonrigid else None
-                layer = lobule_borders(path, animal_name(row["serial_block"], row["substance"]), sha256)
+                layer = lobule_borders(path, animal_name(row["serial_block"], row["substance"]), row["stain"], sha256)
             except (OSError, ValueError, KeyError) as exc:
                 log.exception("could not load lobules %s", path)
                 self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
@@ -1157,7 +1163,7 @@ class SlideList(QWidget):
             """Add the prediction maps and warn about slides shown without registration."""
             self._worker = None
             self._set_busy(False)
-            # CYP2E1 first, so the see-through necrosis lies on top and their overlap mixes
+            # CYP2E1 first, the see-through necrosis on top, their overlap mixed
             self._load_readouts(slides)
             self._load_lobules(slides)
             self._load_simulated(slides)
@@ -1212,7 +1218,7 @@ class SlideList(QWidget):
         self.angle.setValue((self.angle.value() + step + 180) % 360 - 180)
 
     def _turn_to(self, angle: int) -> None:
-        """Turn every layer to `angle` and the camera with them, so the spot in the middle stays there."""
+        """Turn every layer to `angle` and the camera with them; the spot in the middle stays there."""
         import numpy as np
 
         step = turned(angle - self._angle)

@@ -33,7 +33,6 @@ from skimage.morphology import disk
 
 VIEW_UM = 7.0  # resolution the fit reads; the nearest pyramid level is used
 GRID_UM = 28.0  # field grid, about four view pixels
-DAB_STAINS = ("cyp2e1", "cyp1a2", "gs", "cyp2d6", "cyp3a4")
 FLATTEN_DIR = "flatten"  # beside the slides, holding <stem>_flatten.npz
 CHANNELS = (0, 1, 2)  # skimage hed order: haematoxylin, eosin (residual on DAB slides), DAB
 
@@ -400,7 +399,7 @@ def apply(rgb: np.ndarray, flat: Flattening, rgb_um: float, origin_um: tuple[flo
     amounts = stain_amounts(rgb, flat.glass)
     for ch, f in flat.fields.items():
         amounts[..., ch] /= np.exp(map_coordinates(f, coords, order=1, mode="nearest"))
-    # outside the tissue the raw pixels stay, so the background stays pure white for the viewer's mask
+    # outside the tissue the raw pixels stay: the background stays pure white
     return np.where(inside[..., None], to_rgb(amounts, flat.glass), rgb)
 
 

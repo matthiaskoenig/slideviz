@@ -1,8 +1,8 @@
 """Learn shared DAB rim decay, then write flattening fields for slides.
 
 Example:
-    uv run python scripts/flatten_fields.py --slides /data/michelle/slides \
-        --predictions /data/michelle/slides/predictions --out /data/michelle/flatten_run --workers 10
+    uv run python scripts/flatten_fields.py --slides <slides> \
+        --predictions <slides>/predictions --out <run> --workers 10
 """
 
 from __future__ import annotations
@@ -24,6 +24,7 @@ from slideviz.analysis.tiling import pick_level_um
 from slideviz.analysis.tissue import mask_from_level, pick_level
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import read_sidecar
+from slideviz.data.schema import DAB_STAINS
 from slideviz.io.reader import find_slide, open_slide, slide_paths, slide_stem
 
 METHOD = {
@@ -76,7 +77,7 @@ def grid_for(job: tuple) -> tuple[str, str, flatten.Grid, dict]:
     """One slide's fitting grid, its stain kind and the inputs it used."""
     stem, slides, predictions = job
     car = read_sidecar(slides, stem)
-    kind = "dab" if car["stain"] in flatten.DAB_STAINS else "he"
+    kind = "dab" if car["stain"] in DAB_STAINS else "he"
     v = view_of(find_slide(slides, stem))
     inputs = {"slide": find_slide(slides, stem).name, "view_um": round(v["view_um"], 4), "prediction": None}
     reference = car["registration"]["reference"] if kind == "dab" else stem
@@ -130,7 +131,7 @@ def settings() -> dict:
 def main() -> None:
     """Learn the shared rim from all DAB slides, then write fields for the chosen slides."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--slides", type=Path, required=True, help="OME-TIFFs with their sidecars")
+    parser.add_argument("--slides", type=Path, required=True, help="slides with their sidecars")
     parser.add_argument("--predictions", type=Path, required=True, help="nested necrosis predictions")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--blocks", nargs="*", help="write fields only for stems containing one of these")
@@ -148,7 +149,7 @@ def main() -> None:
     if not stems:
         raise SystemExit(f"no slides in {args.slides}")
     wanted = [s for s in stems if not args.blocks or any(b in s for b in args.blocks)]
-    dab = [s for s in stems if read_sidecar(args.slides, s)["stain"] in flatten.DAB_STAINS]
+    dab = [s for s in stems if read_sidecar(args.slides, s)["stain"] in DAB_STAINS]
     jobs = sorted(set(wanted) | set(dab))
 
     with Pool(max(1, min(args.workers, len(jobs)))) as pool:
