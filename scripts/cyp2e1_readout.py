@@ -116,15 +116,21 @@ def measure(job: tuple) -> dict:
     """One DAB slide: readout and gradient on its reference's grid, raw and optionally flattened."""
     cyp_stem, slides, calls, out, flattened, provenance = job
     side = read_sidecar(slides, cyp_stem)
-    registration = Registration.model_validate(side["registration"])
-    field = load_field(slides, registration)
-    if field is None:
-        raise RuntimeError(f"{cyp_stem}: no valid non-rigid field")
-
-    he_info, he = open_slide(slides / read_sidecar(slides, registration.reference)["file"])
     cyp_info, cyp = open_slide(slides / side["file"])
-    he_shapes = [level.shape[:2] for level in he]
-    warped = nonrigid_levels(cyp, he_shapes, registration, field, he_info.pixel_size_um)
+    if side.get("registration"):
+        registration = Registration.model_validate(side["registration"])
+        field = load_field(slides, registration)
+        if field is None:
+            raise RuntimeError(f"{cyp_stem}: no valid non-rigid field")
+        reference = registration.reference
+        he_info, he = open_slide(slides / read_sidecar(slides, reference)["file"])
+        he_shapes = [level.shape[:2] for level in he]
+        warped = nonrigid_levels(cyp, he_shapes, registration, field, he_info.pixel_size_um)
+    else:
+        # a block's reference stain: read on its own grid, nothing to warp
+        registration, field, reference = None, None, cyp_stem
+        he_info, he, warped = cyp_info, cyp, cyp
+        he_shapes = [level.shape[:2] for level in he]
     index = pick_level_um([level.shape for level in he], he_info.pixel_size_um, WORK_UM)
     um_per_px = he_info.pixel_size_um * he[0].shape[1] / he[index].shape[1]
 
@@ -144,11 +150,12 @@ def measure(job: tuple) -> dict:
 
     numbers, positive, position = readout(np.asarray(warped[index]), glass, outline, um_per_px, necrosis)
     row = {
-        "he": registration.reference,
+        "he": reference,
         "dose_mg_per_kg": side.get("dose_mg_per_kg"),
         "serial_block": side.get("serial_block"),
-        "registration": [registration.method, registration.nonrigid.method],
-        "grade": grade(registration.outline_dice) if registration.outline_dice is not None else None,
+        "registration": [registration.method, registration.nonrigid.method] if registration else None,
+        "grade": "reference" if registration is None
+        else grade(registration.outline_dice) if registration.outline_dice is not None else None,
         "necrosis_map": calls.name if calls is not None else None,
         "necrosis_cutoff": calls_meta["cutoff"] if calls_meta is not None else None,
         **numbers,
@@ -157,8 +164,9 @@ def measure(job: tuple) -> dict:
     if flattened:
         path = slides / FLATTEN_DIR / f"{cyp_stem}_flatten.npz"
         # flattened in the slide's own frame, then warped, as the viewer draws it
-        evened = nonrigid_levels(flatten.flatten_levels(cyp, flatten.load(path), cyp_info.pixel_size_um),
-                                 he_shapes, registration, field, he_info.pixel_size_um)
+        evened = flatten.flatten_levels(cyp, flatten.load(path), cyp_info.pixel_size_um)
+        if registration is not None:
+            evened = nonrigid_levels(evened, he_shapes, registration, field, he_info.pixel_size_um)
         flat_numbers, flat_positive, flat_position = readout(
             np.asarray(evened[index]), glass, outline, um_per_px, necrosis)
         both = (positive != 2) & (flat_positive != 2)
@@ -173,19 +181,19 @@ def measure(job: tuple) -> dict:
     row["map"] = f"{cyp_stem}_readout.npz"
     meta = {
         "slide": cyp_stem,
-        "reference": registration.reference,
+        "reference": reference,
         "registration": row["registration"],
         "necrosis_map": row["necrosis_map"],
         "map": f"position between the window's low (0) and high ({POSITION_SCALE}) DAB, {NO_TISSUE} outside the tissue",
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
         "writer": "scripts/cyp2e1_readout.py",
         # the field the slide was warped with and the H&E's necrosis map that splits the readout
-        "parents": {"nonrigid": registration.nonrigid.sha256}
+        "parents": ({"nonrigid": registration.nonrigid.sha256} if registration is not None else {})
         | ({"necrosis_map": sha256(calls)} if calls is not None else {}),
         **provenance,
     }
     np.savez_compressed(out / row["map"], position=position, um_per_px=um_per_px,
-                        reference=registration.reference, meta=json.dumps(meta))
+                        reference=reference, meta=json.dumps(meta))
     flat_row = row.get("flattened")
     print(f"{cyp_stem}: {row['positive_pct']}% positive, surviving {row.get('positive_surviving_pct')}%, "
           f"necrotic {row.get('necrotic_pct')}%"
@@ -279,7 +287,9 @@ def main() -> None:
     for stem, side in chosen.items():
         if not side.get("registration"):
             if stem in named:
+                # a block's reference stain, read on its own grid without the necrosis split
                 references.append(stem)
+                jobs.append((stem, args.slides, None, args.out, args.flattened, {"code": code, "settings": settings}))
             else:
                 problems.append(f"{stem}: not registered")
             continue
@@ -295,9 +305,7 @@ def main() -> None:
     if problems:
         raise SystemExit("cannot measure:\n  " + "\n  ".join(problems))
     if references:
-        print(f"references, not measured: {', '.join(references)}")
-    if not jobs:
-        raise SystemExit(f"nothing to measure: {len(references)} references")
+        print(f"references, read on their own grid: {', '.join(references)}")
     if args.flattened:
         missing = [job[0] for job in jobs if not (args.slides / FLATTEN_DIR / f"{job[0]}_flatten.npz").exists()]
         if missing:
