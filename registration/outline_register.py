@@ -21,7 +21,7 @@ matrix with y down, positive clockwise on screen; the sweep turns (row, col) mas
 is minus the sweep angle.
 
 Runs in the slideviz venv and reads every format slideviz.io.reader knows. Writes
-transforms.json, the schema slideviz.data.registration.from_valis_run reads, and
+transforms.json, the schema slideviz.data.registration.from_run reads, and
 outline_error.csv.
 
     uv run python registration/outline_register.py <slides_dir> <out_dir> --reference <name> [--angle <deg>]
@@ -195,7 +195,7 @@ def refine(
     fixed: np.ndarray, moving: np.ndarray, matrix: np.ndarray, window: float,
 ) -> tuple[np.ndarray, float]:
     """The pose after a Powell search for peak gradient correlation, and that correlation."""
-    # one canvas for both, so the transform means the same in each
+    # one canvas for both: the transform means the same in each
     shape = (max(fixed.shape[0], moving.shape[0]), max(fixed.shape[1], moving.shape[1]))
     fixed_gradient = on_canvas(gradient(fixed), shape)
     moving_gradient = on_canvas(gradient(moving), shape)
@@ -303,7 +303,7 @@ def main() -> None:
     for moving_path in moving_slides:
         print(f"\n=== {moving_path.name} ===")
 
-        # one pixel size in um for both, so the pose means the same in each
+        # one pixel size in um for both: the pose means the same in each
         pose_um = shared_um([reference, moving_path], POSE_EDGE_PX)
         fixed_pose = read_at_um(reference, pose_um)
         moving_pose = read_at_um(moving_path, pose_um)

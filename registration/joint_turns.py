@@ -22,7 +22,7 @@ registration/pipeline.py calls run_block on each block after its rigid step and 
 this file reads a finished rigid run and changes none of its files; writes <out>/<block>.json, <out>/<block>.npz
 (curves) and <out>/joint.tsv, <out> by default <run>/joint. Runs in the slideviz venv:
 
-    uv run python registration/joint_turns.py /data/michelle/jena/jena_lobes_2026-12-09/run/registration --workers 32
+    uv run python registration/joint_turns.py <run>/registration --workers 32
 """
 
 from __future__ import annotations

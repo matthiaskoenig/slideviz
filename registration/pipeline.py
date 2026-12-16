@@ -24,8 +24,8 @@ copies of a slide marked excluded since an earlier run move to `<out>/excluded/`
 Run from the repo root, so `uv run` picks the slideviz venv; outline_register.py and the
 `inputs` step of nonrigid_register.py run in it, the `flow` step in this folder's venv.
 
-    uv run python registration/pipeline.py all --slides /data/michelle/slides \
-        --out /data/michelle/registration_run --jobs 10
+    uv run python registration/pipeline.py all --slides <slides> \
+        --out <run> --jobs 10
 """
 
 from __future__ import annotations
@@ -53,7 +53,7 @@ from slideviz.data.registration import (
     DEFAULT_REFERENCE,
     attach_nonrigid,
     find_sidecar,
-    from_valis_run,
+    from_run,
     reference_of,
     write_to_sidecars,
 )
@@ -195,7 +195,7 @@ def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code
         command.append(f"--angle={angle}")
     run_script(SLIDEVIZ_PYTHON, command, out / ("log.txt" if angle is None else "log_joint.txt"))
 
-    registrations = from_valis_run(out, method=RIGID_METHOD, code=code)
+    registrations = from_run(out, method=RIGID_METHOD, code=code)
     if list(registrations) != [slide]:
         raise RuntimeError(f"expected {slide} only, got {list(registrations)}")
     registration = registrations[slide]

@@ -56,8 +56,8 @@ its region (glass for the landing, no shape candidate).
    box). Pieces with at most 1 - REGION_CALL of their pixels in the region keep an overlap call, are not liver
    otherwise, and take no part in steps 3 to 6. The reference's pieces with at most 1 - REGION_CALL of their pixels
    in the reference's own region are left out of the reference before step 1 (glass for the landing, no shape
-   candidate). Her decisions (--decisions, tab-separated, columns slide, piece, call, note) set the calls of whole
-   pieces last; the region still cuts a piece she calls liver.
+   candidate). Hand decisions (--decisions, tab-separated, columns slide, piece, call, note) set the calls of whole
+   pieces last; the region still cuts a piece called liver by hand.
 8. Reference check: in every reference liver piece of SMALL_MM2 or more (own region, called), blue parts (blue minus
    red, averaged over tissue pixels darker than GLASS_GREY with a Gaussian of BLUE_UM width, BLUE or more 8-bit levels
    above the piece's median, opened by BLUE_OPEN_UM: haematoxylin-rich tissue on H&E such as gut mucosa or lymph
@@ -312,7 +312,7 @@ def shape_mask(labels: np.ndarray, ids: tuple[int, ...], um: float) -> np.ndarra
 
 
 def padded(fixed: np.ndarray, moving: np.ndarray) -> np.ndarray:
-    """The fixed mask padded so that outline.dice keeps every pixel of `moving`, turned and moved onto its centroid."""
+    """The fixed mask padded to hold every pixel of `moving`, turned and moved onto its centroid."""
     rows, cols = np.nonzero(moving)
     reach = float(np.hypot(rows - rows.mean(), cols - cols.mean()).max()) + PAD_PX
     centre = np.argwhere(fixed).mean(axis=0)
@@ -753,7 +753,7 @@ def calls_of(p: Pieces, reference: LiverMask, land: dict[int, dict], info: dict[
                      "union": len(m["unit"]) > 1 or len(m["candidate"]) > 1, "kind": m["kind"], "decided": "shape",
                      "dice": round(m["dice"], 4), "angle_deg": round(m["angle"], 2),
                      "other_dice": round(m["other_dice"], 4), "note": "upright, centroids matched"})
-    # a match to a union of reference pieces claims the union, so it takes no part in the section test
+    # a match to a union of reference pieces claims the union and takes no part in the section test
     claims += [{"unit": m["unit"], "references": m["candidate"], "open": False}
                for m in matches if m["kind"] == "liver" and len(m["candidate"]) == 1]
     claimed = {j for k in ids if piece[k]["decided"] in ("overlap", "shape") for j in piece[k].get("references", [])}
@@ -886,9 +886,9 @@ def calls_of(p: Pieces, reference: LiverMask, land: dict[int, dict], info: dict[
 
 
 def card_reasons(v: dict, s: dict, split: bool, area_mm2: float) -> list[str]:
-    """Why a stain piece gets a sheet card (none under CARD_MM2 or after her call)."""
+    """Why a stain piece gets a sheet card (none under CARD_MM2 or after a hand call)."""
     call, decided = v["call"], v["decided"]
-    if area_mm2 < CARD_MM2 or decided == "her call":
+    if area_mm2 < CARD_MM2 or decided == "hand call":
         return []
     found = []
     if call == "second section":
@@ -915,13 +915,13 @@ def card_reasons(v: dict, s: dict, split: bool, area_mm2: float) -> list[str]:
 
 
 def apply_decisions(job: dict, piece: dict) -> None:
-    """Her calls on the pieces; ValueError naming the row when it names a piece the slide lacks."""
+    """Hand calls on the pieces; ValueError naming the row when it names a piece the slide lacks."""
     for k, row in sorted(job["decisions"].items()):
         if k not in piece:
             raise ValueError(f"--decisions line {row['line']}: {job['stem']} has no piece {k} "
                              f"(pieces 1 to {len(piece)})")
-        piece[k].update(call_before=piece[k]["call"], decided="her call", call=row["call"],
-                        how=f"her call: {row['note']}", her_note=row["note"])
+        piece[k].update(call_before=piece[k]["call"], decided="hand call", call=row["call"],
+                        how=f"hand call: {row['note']}", hand_note=row["note"])
 
 
 def classes_of(labels: np.ndarray, calls: dict[int, str], liver: np.ndarray) -> np.ndarray:
@@ -1060,7 +1060,7 @@ def reference_check(job: dict) -> dict:
 
 
 def call_slide(job: dict) -> dict:
-    """One stain slide: pieces, landing, overlap, shape, sections, split, small pieces, region, her calls; mask."""
+    """One stain slide: pieces, landing, overlap, shape, sections, split, small pieces, region, hand calls; mask."""
     start = time.time()
     stem = job["stem"]
     registration = Registration.model_validate(job["registration"])
@@ -1086,7 +1086,7 @@ def call_slide(job: dict) -> dict:
     piece, match_rows, _, parts = calls_of(p, reference, land, info, outside, under)
     apply_decisions(job, piece)
     liver = np.isin(p.labels, [k for k in ids if piece[k]["call"] == "liver"])
-    split_ids = {k for k in parts if piece[k]["call"] == "mixed"}  # her call on a split piece sets the whole piece
+    split_ids = {k for k in parts if piece[k]["call"] == "mixed"}  # a hand call on a split piece sets the whole piece
     for k in split_ids:
         liver |= parts[k]
     mm2 = p.um_per_px**2 / 1e6
@@ -1131,7 +1131,7 @@ def call_slide(job: dict) -> dict:
         extra = {key: (round(float(v[key]), 4) if isinstance(v.get(key), float) else v.get(key))
                  for key in ("decided", "references", "dice", "angle_deg", "other_dice", "near_piece", "near_um",
                              "proposal", "beside_um", "region_share", "region_cut_mm2", "split_rule_mm2", "opaque_mm2",
-                             "unclear", "call_before", "her_note")
+                             "unclear", "call_before", "hand_note")
                  if v.get(key) not in (None, "", [])}
         if v.get("on_flagged"):
             extra["on_flagged_mm2"] = round(v["on_flagged"][0], 4)
@@ -1216,7 +1216,7 @@ def call_slide(job: dict) -> dict:
            "by_partial": sum(piece[k]["decided"] == "partial landing" for k in ids),
            "beside_liver": sum("beside_um" in piece[k] and piece[k]["call"] == "unmatched" for k in ids),
            "split": len(split_ids),
-           "by_her": sum(piece[k]["decided"] == "her call" for k in ids),
+           "by_hand": sum(piece[k]["decided"] == "hand call" for k in ids),
            "tissue_mm2": round(tissue_mm2, 3), "liver_mm2": round(liver_mm2, 3),
            "no_liver": liver_mm2 == 0,
            # in-place Dice of the slide's liver and the reference's liver under the matrix, information only
@@ -1281,7 +1281,7 @@ def read_sidecars(folder: Path) -> dict[str, tuple[Path, dict]]:
 
 
 def read_decisions(path: Path) -> dict[str, dict[int, dict]]:
-    """Her calls by slide and piece; SystemExit naming a row without slide, piece or known call, or listed twice."""
+    """Hand calls by slide and piece; SystemExit naming a row without slide, piece or known call, or listed twice."""
     header, rows = read_tsv(path)
     missing = [key for key in ("slide", "piece", "call", "note") if key not in header]
     if missing:
@@ -1385,7 +1385,7 @@ def main() -> None:
                         help="a folder of reference <stem>_liver.npz; repeat for more folders")
     parser.add_argument("--out", type=Path, required=True, help="output folder")
     parser.add_argument("--within", type=Path, help="a folder of <stem>_region.npz cutting each stain's liver")
-    parser.add_argument("--decisions", type=Path, help="her calls: tab-separated, columns slide, piece, call, note")
+    parser.add_argument("--decisions", type=Path, help="hand calls: tab-separated, columns slide, piece, call, note")
     parser.add_argument("--blocks", nargs="+", help="only these serial_block values")
     parser.add_argument("--workers", type=int, default=8, help="slides called at once")
     parser.add_argument("--sheets", action="store_true", help="write one picture per block")

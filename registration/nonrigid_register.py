@@ -6,9 +6,9 @@ the DeepFlow inputs to <out>/<slide>_input.npz. `flow` runs in this folder's ven
 holds VALIS: it writes <slide>_nonrigid.npz and <slide>_nonrigid.json, then deletes the inputs.
 
     uv run python registration/nonrigid_register.py inputs mouse_apap_281mg_m2_cyp2e1 \
-        --slides /data/michelle/slides --out /data/michelle/c1/fields
+        --slides <slides> --out <fields>
     cd registration && uv run python nonrigid_register.py flow mouse_apap_281mg_m2_cyp2e1 \
-        --out /data/michelle/c1/fields
+        --out <fields>
 """
 
 from __future__ import annotations
@@ -104,7 +104,7 @@ def inputs(slide: str, slides: Path, out: Path, grid_um_target: float,
         moving_rgb = read_rgb(moving_path, downsample)
         moving = _warp(haematoxylin(moving_rgb, tissue_mask(moving_rgb.mean(axis=-1)))
                        .astype(float), scaled(matrix, downsample), fixed.shape).astype(np.uint8)
-    mask = fixed_mask | (moving > 0)  # union, so a misaligned edge can still move
+    mask = fixed_mask | (moving > 0)  # union of both masks
 
     out.mkdir(parents=True, exist_ok=True)
     path = out / f"{slide}_input.npz"

@@ -10,7 +10,7 @@ from pathlib import Path
 import numpy as np
 
 from slideviz.analysis.outline import SWAP_XY
-from slideviz.data.schema import NonRigid, Registration
+from slideviz.data.schema import NonRigid, Registration, stain_label
 
 FIELD_DIR = "transforms"  # beside the sidecars; NonRigid.path points into it
 DEFAULT_REFERENCE = ("he",)  # stains tried in order for a block's reference
@@ -22,7 +22,7 @@ def reference_of(stains: dict[str, str], order: Sequence[str] = DEFAULT_REFERENC
     if stain is None:
         raise ValueError(f"no {' or '.join(order)} slide not excluded, so no reference")
     found = sorted(stem for stem, s in stains.items() if s == stain)
-    name = "H&E" if stain == "he" else stain.upper()
+    name = stain_label(stain)
     if len(found) > 1:
         raise ValueError(f"{len(found)} {name} slides not excluded ({', '.join(found)}), "
                          "so no reference")
@@ -53,7 +53,7 @@ def napari_affine(registration: Registration, pixel_size_um: float = 1.0,
     return matrix
 
 
-def from_valis_run(run_dir: Path, method: str, code: str | None = None) -> dict[str, Registration]:
+def from_run(run_dir: Path, method: str, code: str | None = None) -> dict[str, Registration]:
     """A run's transforms.json as Registrations by slide stem, reference excluded; `method` and `code` record what produced it."""
     data = json.loads((run_dir / "transforms.json").read_text())
     reference = Path(data["reference"]).name.split(".")[0]
