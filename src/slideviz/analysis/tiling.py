@@ -18,7 +18,7 @@ log = logging.getLogger(__name__)
 # Tissue at 20x, the magnification the HepatoQuant paper tiles at
 TARGET_UM_PER_PX = 0.5
 
-# 75 um is the paper's 150 px at 20x, in physical units so it survives a rescan
+# 75 um, the paper's 150 px at 20x
 TILE_UM = 75.0
 
 # a tile below this much tissue is glass or a torn edge
@@ -28,7 +28,7 @@ MIN_TISSUE = 0.5
 # pyramids the necrosis heads were trained on
 GAUSS_TAPS = np.array([1, 4, 6, 4, 1], dtype=np.int32)
 
-# output rows per strip of a halved region, so a 9 Gpx slide's level 0 is never held whole
+# output rows per strip of a halved region; a strip of a 9 Gpx slide's level 0 is a small part of it
 HALVED_STRIP = 512
 
 

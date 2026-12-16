@@ -16,7 +16,7 @@ from slideviz.analysis.stain import LabStats, common_target, lab_stats
 log = logging.getLogger(__name__)
 
 SAMPLE = 200  # tiles per slide; LAB means converge well before this
-SEED = 0  # fixed, so a rerun reproduces the same sample and the same target
+SEED = 0  # fixed seed: a rerun draws the same sample and target
 
 
 @dataclass(frozen=True)

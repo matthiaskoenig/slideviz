@@ -1,7 +1,7 @@
 """Embed exported slide tiles with the frozen HepatoBench encoder.
 
-    uv run python embed_tiles.py --tiles /data/michelle/mouse/tiles \
-        --out /data/michelle/mouse/embeddings
+    uv run python embed_tiles.py --tiles <tiles> \
+        --out <embeddings>
 
 Use --stain-reference to colour-match tiles before encoding, and --patches to also keep
 the encoder's description of every patch in a tile, for a necrosis map finer than the tile.

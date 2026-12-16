@@ -89,8 +89,9 @@ def frame_masks(export: Path, label: str) -> dict[str, np.ndarray]:
 
 def field_patches(slides: Path, field: dict, mask: np.ndarray, rows: list[dict], band_um: float,
                   necrosis: np.ndarray | None = None, lumen: bool = False) -> dict:
-    """Per tile of one field: the share of each patch inside the masks, inside the frame and tissue, and its
-    centre's distance to the masks in um; with necrosis masks also their share and the three classes."""
+    """Per tile of one field: each patch's share inside the masks, the frame and tissue, and its edge distance."""
+    # the edge distance is the patch centre's distance to the masks in um; with necrosis masks also their share and
+    # the three classes
     path, _ = he_slide(slides, field["slide"])
     info, levels = open_slide(path)
     (level,) = {r["level"] for r in rows}

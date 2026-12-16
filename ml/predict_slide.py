@@ -3,9 +3,9 @@
 One fold of the leave-one-animal-out split: the head is fitted on every other animal, and
 the viewer paints the scores back onto the slide from the grid positions.
 
-    uv run python predict_slide.py --cache /data/michelle/mouse/embeddings \
-        --tiles /data/michelle/mouse/tiles --animal 281mg_m1 \
-        --out /data/michelle/mouse/predictions
+    uv run python predict_slide.py --cache <embeddings> \
+        --tiles <tiles> --animal 281mg_m1 \
+        --out <predictions>
 
 With --nested, the area uses the cutoff the nested run chose for this animal, and the
 file is written only when it reproduces that run's area.

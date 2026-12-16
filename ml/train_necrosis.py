@@ -1,6 +1,6 @@
 """Train a linear head on cached tile embeddings, holding out one animal (one slide) per fold.
 
-    uv run python train_necrosis.py --cache /data/michelle/mouse/embeddings --nested --tag nested_area
+    uv run python train_necrosis.py --cache <embeddings> --nested --tag nested_area
 """
 
 from __future__ import annotations
@@ -334,7 +334,7 @@ def main() -> None:
             f"{len(meta['animals'])} animals, so each fold trains on "
             f"{len(meta['animals']) - 1}; a fold is one slide"
         ),
-        # the manuscript reports necrotic area, so the cutoff is chosen against that
+        # cutoff chosen against necrotic area, the manuscript's measure
         "area_note": (
             "percent necrotic area is the reported readout; the cutoff is selected on "
             "training animals only, so the held-out area is not fitted"

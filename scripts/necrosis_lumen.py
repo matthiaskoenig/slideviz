@@ -1,8 +1,8 @@
 """Cut vessel lumina out of the necrosis predictions: a lumen mask per H&E slide and areas without lumina.
 
 Example:
-    uv run python scripts/necrosis_lumen.py --slides /data/michelle/slides \
-        --predictions /data/michelle/slides/predictions --out /data/michelle/necrosis_lumen_run --workers 10
+    uv run python scripts/necrosis_lumen.py --slides <slides> \
+        --predictions <slides>/predictions --out <run> --workers 10
 """
 
 from __future__ import annotations
@@ -101,7 +101,7 @@ def one_slide(job: tuple) -> dict:
 def main() -> None:
     """Write a lumen file per prediction and a run record with the areas."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("--slides", type=Path, required=True, help="H&E OME-TIFFs")
+    parser.add_argument("--slides", type=Path, required=True, help="H&E slides with their sidecars")
     parser.add_argument("--predictions", type=Path, required=True, help="nested necrosis predictions")
     parser.add_argument("--out", type=Path, required=True, help="a new or empty folder")
     parser.add_argument("--workers", type=int, default=1)

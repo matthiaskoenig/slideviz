@@ -88,7 +88,7 @@ def landscape(dab: np.ndarray, tissue: np.ndarray, inside: np.ndarray, um_per_px
     window = gaussian_filter(solid.astype(np.float32), sigma)
     field = gaussian_filter(np.where(solid, mean, 0).astype(np.float32), sigma) / np.maximum(window, 1e-3)
     within = block_means(inside, np.ones(inside.shape, bool), block)[0] >= 0.5
-    # padded, so a section running off the image keeps its edge band at the frame
+    # padded: a section running off the image keeps its edge band at the frame
     usable = solid & (distance_transform_edt(np.pad(within, 1))[1:-1, 1:-1] * px >= EDGE_UM)
 
     # extrema of the whole solid field: every usable pixel keeps its nearest peak and valley, also in the edge band

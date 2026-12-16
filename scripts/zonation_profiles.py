@@ -1,6 +1,6 @@
 """Stain profiles along the lobule position, 0 periportal to 1 pericentral, per slide and as a group mean with SD and SE.
 
-    uv run python scripts/zonation_profiles.py --slides /data/michelle/slides --stain cyp2e1 \
+    uv run python scripts/zonation_profiles.py --slides <slides> --stain cyp2e1 \
         --blocks 000mg_ --out <new dir> --workers 3
 
 Each slide is measured in its own frame on the working grid (dab.WORK_UM): DAB optical density smoothed over cells

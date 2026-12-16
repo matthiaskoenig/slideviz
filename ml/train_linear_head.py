@@ -3,7 +3,7 @@
 The split is random: HepatoBench filenames carry a class and an index only, so
 patches from one slide land on both sides and the score is inflated.
 
-    uv run python train_linear_head.py --cache /data/michelle/hepatobench/embeddings
+    uv run python train_linear_head.py --cache <embeddings>
 """
 
 from __future__ import annotations

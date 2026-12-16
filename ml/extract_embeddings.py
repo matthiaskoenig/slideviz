@@ -1,7 +1,7 @@
 """Embed image patches with a frozen encoder, cached to disk.
 
-    uv run python extract_embeddings.py --zips /data/michelle/hepatobench/zips \
-        --out /data/michelle/hepatobench/embeddings
+    uv run python extract_embeddings.py --zips <zips> \
+        --out <embeddings>
 """
 
 from __future__ import annotations

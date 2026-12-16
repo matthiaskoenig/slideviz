@@ -40,9 +40,9 @@ def stain_od(rgb: np.ndarray, glass: np.ndarray) -> np.ndarray:
     return np.clip(od @ hed_from_rgb.astype(np.float32), 0, None)
 
 
-# Relative readout, sizes in um so they hold at any level
+# Relative readout, sizes in um
 GLASS_OD = 0.02  # total optical density below this is glass-like
-SMOOTH_UM = 8.0  # about one hepatocyte, so each cell gets one decision
+SMOOTH_UM = 8.0  # about one hepatocyte
 WINDOW_UM = 500.0  # about one lobule, periportal and pericentral zone both inside
 STEP_UM = 50.0  # spacing of the windows
 CELL_UM = 14.0  # tissue is averaged into cells this size before window statistics

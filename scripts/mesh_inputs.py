@@ -48,12 +48,10 @@ def window(shape: tuple[int, int], factor: int, centre: list[int] | None, size_u
 
 
 def lumen_classes(lobules: Path, stem: str, index: int, rows: slice, cols: slice, um: float) -> np.ndarray:
-    """The lumen classes of zonation_layers.py cut to a window of H&E level `index`, nearest neighbour.
-
-    Pixel (r, c) of a level is centred at (r, c) * um in the H&E frame, a working pixel at origin + (r, c) * working
-    um, so the grids are one when the working grid is that level; otherwise each pixel takes the working pixel
-    nearest to its centre, 0 (no lumen) outside the working grid.
-    """
+    """The lumen classes of zonation_layers.py cut to a window of H&E level `index`, nearest neighbour."""
+    # pixel (r, c) of a level is centred at (r, c) * um in the H&E frame, a working pixel at origin + (r, c) * working
+    # um: the grids are one when the working grid is that level; otherwise each pixel takes the working pixel nearest
+    # to its centre, 0 (no lumen) outside the working grid
     with np.load(lobules) as stored:
         slide, classes = str(stored["reference"]), stored["lumen_class"]
         working_um, origin = float(stored["working_um_per_px"]), stored["working_origin_um"]
@@ -88,7 +86,7 @@ def main() -> None:
     parser.add_argument("--he", type=Path, required=True, help="the block's H&E slide, any format the reader opens")
     parser.add_argument("--lumen", type=Path, required=True, help="necrosis_lumen.py file of that H&E")
     parser.add_argument("--necrosis", type=Path, required=True, help="necrosis_slides.py call map of that H&E")
-    parser.add_argument("--cyp2e1", type=Path, required=True, help="cyp2e1_readout.py map on that H&E")
+    parser.add_argument("--cyp2e1", type=Path, required=True, help="dab_readout.py map on that H&E")
     parser.add_argument("--lobules", type=Path, required=True,
                         help="zonation_layers.py <cyp2e1 stem>_lobules.npz of that H&E, for the lumen classes")
     parser.add_argument("--centre", type=int, nargs=2, metavar=("ROW", "COL"),

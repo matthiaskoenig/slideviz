@@ -779,7 +779,7 @@ def cache_folds(cache: dict, k: int, a: str, tiles: np.ndarray, own: dict[int, n
                       **stage_numbers(called_p, own[1], p_labels, counted, weight),
                       "area_predicted_alone": share(alone, counted, weight)})
     call = np.where(called_n, 2, np.where(called_p, 1, 0))
-    labelled = raw >= 0  # her class: 2 necrosis, 1 pre-necrosis, 0 neither (field pre-necrosis labels: 1 or 0)
+    labelled = raw >= 0  # the hand class: 2 necrosis, 1 pre-necrosis, 0 neither (field pre-necrosis labels: 1 or 0)
     confusion = np.bincount(raw[labelled] * 3 + call[labelled], minlength=9).reshape(3, 3)
     return folds, confusion
 
@@ -1054,7 +1054,7 @@ def run_stages(args: argparse.Namespace) -> None:
         "area_per_dose": area_per_dose,
         "clean_calls": clean_calls,
         "check_calls": check_calls,
-        "confusion_fields": {"rows": "her class 0 neither, 1 pre-necrosis, 2 necrosis", "columns": "the call",
+        "confusion_fields": {"rows": "hand class 0 neither, 1 pre-necrosis, 2 necrosis", "columns": "the call",
                              "counts": {s: {a: m.tolist() for a, m in per.items()} for s, per in confusion.items()},
                              "study_totals": {s: sum(per.values()).tolist() for s, per in confusion.items()}},
         "folds": folds,

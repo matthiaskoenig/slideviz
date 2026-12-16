@@ -1,8 +1,8 @@
 """The necrosis map on whole slides: per-patch scores snapped to the H&E's edges, on tissue without lumina, and the areas.
 
-    uv run python scripts/necrosis_slides.py --slides /data/michelle/slides \
+    uv run python scripts/necrosis_slides.py --slides <slides> \
         --maps <predict_slide_patches.py output> --out <dir> --workers 5 \
-        [--lumen /data/michelle/necrosis_lumen_2026-10-11] [--liver <folder of liver masks>]
+        [--lumen <lumen>] [--liver <folder of liver masks>]
 
 The necrosis map is the per-patch mean score smoothed with the guided filter on the H&E, at the settings of
 slideviz.analysis.edge_snap, run in blocks that overlap by twice the window. A pixel is necrotic where its

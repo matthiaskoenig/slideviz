@@ -1,10 +1,10 @@
 """Necrosis labels per encoder patch, 28 x 28 per training tile, from the polygons behind the tile labels.
 
-    uv run python scripts/patch_labels.py --tiles /data/michelle/mouse_apap/mouse/tiles \
-        --slides /data/michelle/mouse_apap/slides \
-        --annotations /data/michelle/mouse_apap/slides/annotations/cvat_polygons.json \
-        --overviews /data/michelle/mouse_apap/slides/annotation_overviews \
-        --lumen /data/michelle/mouse_apap/necrosis_lumen_2026-10-11 --out <new dir> --workers 10 \
+    uv run python scripts/patch_labels.py --tiles <tiles> \
+        --slides <slides> \
+        --annotations <cvat_polygons.json> \
+        --overviews <annotation_overviews> \
+        --lumen <lumen> --out <new dir> --workers 10 \
         [--core-um 50 --blood <final blood masks>]
 
 The encoder sees a whole tile resized to 224 px and describes it in 28 x 28 patches, so patch (r, c)
@@ -19,7 +19,7 @@ to its label in the manifest, or nothing is written.
 --core-um keeps a necrotic patch only when its centre lies at least that far inside the polygon edge; the rim
 inside the polygons is left out. --blood (the final blood masks, <animal>_final.npz, key blood, packed over the
 tiles' level) leaves out the necrotic patches that are at least half blood. Without both the labels are the
-October rule's.
+polygon labels alone.
 """
 
 from __future__ import annotations
@@ -150,7 +150,7 @@ def main() -> None:
     """Label every training tile's patches, check them against the tile labels, and write them with the rule."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tiles", type=Path, required=True, help="export_tiles.py output the embeddings came from")
-    parser.add_argument("--slides", type=Path, required=True, help="H&E OME-TIFFs")
+    parser.add_argument("--slides", type=Path, required=True, help="H&E slides with their sidecars")
     parser.add_argument("--annotations", type=Path, required=True, help="the CVAT polygon export")
     parser.add_argument("--overviews", type=Path, required=True, help="the annotated overviews' sidecars")
     parser.add_argument("--lumen", type=Path, required=True, help="necrosis_lumen.py output, one mask per slide")

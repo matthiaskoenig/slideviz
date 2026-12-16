@@ -77,12 +77,11 @@ def main() -> None:
                    TimeElapsedColumn())
         with Progress(*columns, console=console) as bar:
             for folder in args.data:
-                # the folder by its last two parts keeps the line short; no total until the listing is done, so the
-                # bar pulses until then
+                # the folder by its last two parts; the bar pulses until the listing gives a total
                 name = "/".join(folder.resolve().parts[-2:])
                 task = bar.add_task(f"indexing {name}", total=None)
                 count = build(folder, progress=lambda done, total, task=task: bar.update(
-                    task, completed=done, total=total))  # rebuild first, so the list matches disk
+                    task, completed=done, total=total))  # the index is rebuilt before the list is read
                 bar.update(task, description=f"{name}: {count} slides")
 
     # tiles are fetched off the UI thread, for this session only

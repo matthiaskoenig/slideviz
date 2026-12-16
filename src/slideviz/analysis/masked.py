@@ -13,7 +13,7 @@ def alpha_for(level: da.Array, mask: np.ndarray) -> da.Array:
     height, width = level.shape[:2]
     return da.map_blocks(
         lambda block, block_info=None: _alpha_block(block, block_info, mask, (height, width)),
-        level[..., :1],  # one channel, so the result has the shape alpha needs
+        level[..., :1],  # one channel, the shape alpha needs
         dtype=np.uint8,
     )
 

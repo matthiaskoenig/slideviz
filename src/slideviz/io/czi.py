@@ -112,7 +112,7 @@ def read_level(info: SlideInfo, downsample: int) -> da.Array:
                     # x, y are level pixels, the reader wants stage coordinates
                     info.x0 + x * downsample,
                     info.y0 + y * downsample,
-                    # clipped so the request stops at the slide edge
+                    # clipped at the slide edge
                     min(tw * downsample, info.width - x * downsample),
                     min(th * downsample, info.height - y * downsample),
                     downsample,

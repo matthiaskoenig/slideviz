@@ -41,7 +41,7 @@ from slideviz.data.registration import read_sidecar
 from slideviz.io.reader import open_slide
 
 SIZE_UM = 1000.0
-STRIDE_UM = 15.0  # below one hepatocyte, so the outline is placed finer than a cell
+STRIDE_UM = 15.0  # below one hepatocyte: the outline is placed finer than a cell
 TILE_TOLERANCE = 0.05  # relative, as in ml/predict_slide_patches.py
 
 

@@ -48,12 +48,10 @@ def read_calls(path: Path, key: str = "call_E") -> tuple[np.ndarray, dict]:
 def bin_calls(
     calls: np.ndarray, origin_level_rc: tuple[int, int], factor: int, start_rc: tuple[int, int], shape: tuple[int, int]
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Necrotic and measured masks of a call map on a grid `factor` times coarser than the calls' level.
-
-    Grid pixel (r, c) holds the calls of level pixels start_rc + (r, c) * factor + [0, factor) on each axis; the call
-    map's pixel (0, 0) is level pixel origin_level_rc. A grid pixel is measured when at least half of its calls are,
-    and necrotic when measured and at least half of its measured calls are necrotic.
-    """
+    """Necrotic and measured masks of a call map on a grid `factor` times coarser than the calls' level."""
+    # grid pixel (r, c) holds the calls of level pixels start_rc + (r, c) * factor + [0, factor) on each axis; the call
+    # map's pixel (0, 0) is level pixel origin_level_rc. A grid pixel is measured when at least half of its calls are,
+    # and necrotic when measured and at least half of its measured calls are necrotic
     height, width = shape
     top, left = origin_level_rc
     necrotic, measured = np.zeros(shape, bool), np.zeros(shape, bool)
@@ -97,10 +95,7 @@ ORIGIN_ATOL_PX = 1e-3
 
 
 def whole_multiple(value: float, unit: float, what: str, atol: float | None = None) -> int:
-    """value / unit as the whole number it is, an error otherwise.
-
-    Within atol of that number when given (in units), else within PYRAMID_RTOL relative to the ratio.
-    """
+    """value / unit as the whole number it is, within atol (units) or PYRAMID_RTOL of the ratio; else an error."""
     ratio = value / unit
     tolerance = atol if atol is not None else PYRAMID_RTOL * max(abs(ratio), 1.0)
     if abs(ratio - round(ratio)) > tolerance:
@@ -111,14 +106,12 @@ def whole_multiple(value: float, unit: float, what: str, atol: float | None = No
 def calls_on_grid(
     calls: np.ndarray, meta: dict, um: float, origin_rc_um: tuple[float, float], rows: slice, cols: slice
 ) -> tuple[np.ndarray, np.ndarray]:
-    """Necrotic and measured masks of a call map over rows x cols of a grid in the H&E frame, as calls_on_level.
-
-    The grid's pixel (r, c) is centred at origin_rc_um + (r, c) * um, a call map pixel (i, j) at (origin_level_rc +
-    (i, j)) * um_per_px of its record. The grid's pixel is a whole multiple of the calls' within PYRAMID_RTOL (the
-    grids are levels of one pyramid), and its origin lies on a call pixel centre within ORIGIN_ATOL_PX. Each grid
-    pixel takes the calls whose centres are nearest to its own, the coarse pixel q centred on fine pixel factor * q
-    of tissue.on_level.
-    """
+    """Necrotic and measured masks of a call map over rows x cols of a grid in the H&E frame, as calls_on_level."""
+    # the grid's pixel (r, c) is centred at origin_rc_um + (r, c) * um, a call map pixel (i, j) at (origin_level_rc +
+    # (i, j)) * um_per_px of its record. The grid's pixel is a whole multiple of the calls' within PYRAMID_RTOL (the
+    # grids are levels of one pyramid), and its origin lies on a call pixel centre within ORIGIN_ATOL_PX. Each grid
+    # pixel takes the calls whose centres are nearest to its own, the coarse pixel q centred on fine pixel factor * q
+    # of tissue.on_level
     call_um = float(meta["um_per_px"])
     factor = whole_multiple(um, call_um, "the grid's pixel size")
     shift = [whole_multiple(o, call_um, "the grid's origin", atol=ORIGIN_ATOL_PX) for o in origin_rc_um]

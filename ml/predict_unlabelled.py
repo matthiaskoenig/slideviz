@@ -3,10 +3,10 @@
 The model is trained on annotated animals and applied to an unlabelled slide.
 The output shows where it predicts necrosis; a person reviews the map.
 
-    uv run python predict_unlabelled.py --cache /data/michelle/mouse/embeddings \
-        --target-cache /data/michelle/tiles_unannotated/embeddings \
-        --target-tiles /data/michelle/tiles_unannotated --animal 158mg_m1 \
-        --out /data/michelle/tiles_unannotated/predictions
+    uv run python predict_unlabelled.py --cache <embeddings> \
+        --target-cache <target>/embeddings \
+        --target-tiles <target> --animal 158mg_m1 \
+        --out <target>/predictions
 """
 
 from __future__ import annotations
