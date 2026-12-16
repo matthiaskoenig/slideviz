@@ -7,7 +7,7 @@ from pathlib import Path
 
 import dask.array as da
 import numpy as np
-from scipy.ndimage import binary_opening, distance_transform_edt
+from scipy.ndimage import binary_erosion, binary_opening, distance_transform_edt
 from skimage.filters import threshold_otsu
 from skimage.measure import label
 from skimage.morphology import closing, disk, remove_small_holes, remove_small_objects
@@ -54,6 +54,17 @@ def mask_from_level(level: np.ndarray) -> np.ndarray:
     mask = remove_small_holes(mask, max_size=HOLE_PX)
     mask = remove_small_objects(mask, max_size=SPECKLE_PX)
     return keep_large_components(mask)
+
+
+def crop_liver(level: np.ndarray, crop: dict | None, um_per_px: float) -> np.ndarray | None:
+    """A liver-only crop's liver on one RGB level, neither its fill nor synthetic white, shrunk by its grow; else None."""
+    if not crop or "fill" not in crop:
+        return None
+    # the warp rounds, so the fill stays exact on a registered level too
+    rgb = level[..., :3]
+    kept = ~(rgb == np.asarray(crop["fill"], dtype=rgb.dtype)).all(axis=-1) & ~(rgb == 255).all(axis=-1)
+    radius = round(float(crop.get("liver", {}).get("grow_um", 0.0)) / um_per_px)
+    return binary_erosion(kept, structure=disk(radius)) if radius > 0 else kept
 
 
 def keep_large_components(mask: np.ndarray) -> np.ndarray:

@@ -27,11 +27,12 @@ from slideviz.analysis.flatten import FLATTEN_DIR
 from slideviz.analysis.outline import grade
 from slideviz.analysis.prediction import NECROSIS_RECORD, calls_on_level
 from slideviz.analysis.tiling import pick_level_um
-from slideviz.analysis.tissue import mask_from_level, pick_level
+from slideviz.analysis.tissue import crop_liver, mask_from_level, pick_level
 from slideviz.analysis.warp import load_field, nonrigid_levels
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import read_sidecar, sha256
 from slideviz.data.schema import Registration, Stain
+from slideviz.io.crop import read_crop
 from slideviz.io.reader import open_slide
 
 NECROTIC_MIN_SHARE = 0.01  # below 1 % of the covered tissue necrotic (specks on the controls), no necrotic readout
@@ -129,6 +130,11 @@ def measure(job: tuple) -> dict:
 
     coarse = np.asarray(warped[pick_level(warped)])
     outline = mask_from_level(coarse)
+    # on a liver-only crop the fill shifts the grey threshold, so pale liver can fall outside it; the crop's liver stays
+    crop = read_crop(slides / side["file"]) if side["file"].endswith(".crop") else None
+    liver = crop_liver(coarse, crop, he_info.pixel_size_um * he[0].shape[1] / coarse.shape[1])
+    if liver is not None:
+        outline |= liver
     glass = glass_colour(coarse, outline)
     necrosis, calls_meta = None, None
     if calls is not None:
@@ -310,7 +316,8 @@ def main() -> None:
         if necrosis_run is not None else None,
         "flattened": str(args.slides / FLATTEN_DIR) if args.flattened else None,
         "method": "relative DAB readout and its gradient on the reference's grid (the H&E, else the block's "
-                  "--reference stain), rigid plus non-rigid registration",
+                  "--reference stain), rigid plus non-rigid registration; on a liver-only crop the outline keeps "
+                  "the crop's liver (tissue.crop_liver)",
         "stain_vectors": "Ruifrok and Johnston 2001, skimage.color.hed_from_rgb",
         "work_um_per_px": round(results[0]["um_per_px"], 4),
         "map": f"position between the window's low (0) and high ({POSITION_SCALE}) DAB per working pixel, "
