@@ -13,7 +13,9 @@ beyond each side. Tiles are cut as for training (same size, level and tissue rul
 --target-um-per-px as given to export_tiles.py), every --stride-um. One field per slide and run: tiles are named
 by slide, row and column; a slide named twice is refused. With --tile-um-per-px (the training tiles' pixel size),
 a slide whose level lies more than TILE_TOLERANCE off it (a scanner with another pixel size) has its tiles cut from
-the finest level at or below that pixel size and shrunk to it; their positions stay on the chosen level.
+the finest level at or below that pixel size and shrunk to it; their positions stay on the chosen level. A level
+above 0 is built from level 0 by 5-tap Gaussian halvings (OpenCV pyrDown, the halving bioformats2raw
+--downsample-type GAUSSIAN made the training pyramids with), never read from the file's own pyramid.
 """
 
 from __future__ import annotations
@@ -31,6 +33,7 @@ from slideviz.analysis.tiling import (
     TARGET_UM_PER_PX,
     TILE_UM,
     coverage,
+    halved_region,
     pick_level_um,
 )
 from slideviz.analysis.tissue import mask_from_level, pick_level, pyramid_factor
@@ -94,8 +97,11 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
     # one read for the field and its tile-wide border, cut into tiles in memory
     top, left = max(int(ys[0]), 0), max(int(xs[0]), 0)
     bottom, right = min(int(ys[-1]) + size_px, height), min(int(xs[-1]) + size_px, width)
-    region = np.asarray(levels[source][round(top * factor):round(bottom * factor),
-                                       round(left * factor):round(right * factor)])
+    rows_read = (round(top * factor), round(bottom * factor))
+    cols_read = (round(left * factor), round(right * factor))
+    # a level above 0 is built from level 0 by Gaussian halvings, as the training pyramids were, not taken from the file
+    halvings = int(np.log2(pyramid_factor(levels[0].shape[1], levels[source].shape[1])))
+    region = halved_region(levels[0], halvings, rows_read, cols_read)
 
     def cut(y: int, x: int) -> np.ndarray:
         """One tile's pixels from the region, shrunk to written_px when cut from a finer level."""
@@ -141,6 +147,7 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
         "n_tiles": len(rows),
         # the tile images as written: cut from `source_level`, `written_px` across at `written_um_per_px`
         "source_level": source,
+        "source_pixels": f"level 0 halved {halvings} times by a 5-tap Gaussian (OpenCV pyrDown)",
         "written_px": written_px or size_px,
         "written_um_per_px": tile_um / written_px if written_px else um_per_px,
     }

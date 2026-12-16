@@ -8,6 +8,7 @@ from pathlib import Path
 
 import dask.array as da
 import numpy as np
+from scipy.ndimage import convolve1d
 
 from slideviz.analysis.tissue import mask_from_level, pick_level
 from slideviz.io.reader import open_slide
@@ -22,6 +23,13 @@ TILE_UM = 75.0
 
 # a tile below this much tissue is glass or a torn edge
 MIN_TISSUE = 0.5
+
+# OpenCV pyrDown's taps per axis (sum 16), the halving bioformats2raw --downsample-type GAUSSIAN used for the
+# pyramids the necrosis heads were trained on
+GAUSS_TAPS = np.array([1, 4, 6, 4, 1], dtype=np.int32)
+
+# output rows per strip of a halved region, so a 9 Gpx slide's level 0 is never held whole
+HALVED_STRIP = 512
 
 
 @dataclass(frozen=True)
@@ -58,6 +66,35 @@ def pick_level_um(
     """Index of the level shape whose pixel size is closest to `target`, in micrometres."""
     scales = [px_um * (shapes[0][1] / shape[1]) for shape in shapes]
     return min(range(len(scales)), key=lambda i: abs(scales[i] - target))
+
+
+def halved_shape(shape_rc: tuple[int, int], times: int) -> tuple[int, int]:
+    """Rows and columns of level 0 halved `times` times, each halving rounding up as pyrDown does."""
+    rows, cols = shape_rc
+    for _ in range(times):
+        rows, cols = (rows + 1) // 2, (cols + 1) // 2
+    return rows, cols
+
+
+def halved_block(level0: da.Array, times: int, rows: tuple[int, int], cols: tuple[int, int]) -> np.ndarray:
+    """A block of level 0 halved `times` times by OpenCV pyrDown (5-tap Gaussian, reflect-101 border, even pixels)."""
+    if times == 0:
+        return np.asarray(level0[rows[0]:rows[1], cols[0]:cols[1]])
+    above = halved_shape(level0.shape[:2], times - 1)
+    # pixel q is centred on pixel 2q above and reads 2q - 2 to 2q + 2
+    r0, r1 = max(0, 2 * rows[0] - 2), min(above[0], 2 * rows[1] + 1)
+    c0, c1 = max(0, 2 * cols[0] - 2), min(above[1], 2 * cols[1] + 1)
+    pixels = halved_block(level0, times - 1, (r0, r1), (c0, c1)).astype(np.int32)
+    pixels = convolve1d(convolve1d(pixels, GAUSS_TAPS, axis=0, mode="mirror"), GAUSS_TAPS, axis=1, mode="mirror")
+    pixels = pixels[2 * rows[0] - r0:2 * rows[1] - r0:2, 2 * cols[0] - c0:2 * cols[1] - c0:2]
+    return ((pixels + 128) >> 8).astype(np.uint8)
+
+
+def halved_region(level0: da.Array, times: int, rows: tuple[int, int], cols: tuple[int, int]) -> np.ndarray:
+    """halved_block in strips of HALVED_STRIP output rows."""
+    strips = [halved_block(level0, times, (top, min(top + HALVED_STRIP, rows[1])), cols)
+              for top in range(rows[0], rows[1], HALVED_STRIP)]
+    return np.concatenate(strips, axis=0)
 
 
 def resampled(mask: np.ndarray, shape_rc: tuple[int, int], y: int, x: int, size: int) -> np.ndarray:
