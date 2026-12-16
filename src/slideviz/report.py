@@ -3,11 +3,11 @@
     uv run slideviz-report <run folder>
 
 Reads slides.json and slides.tsv (step 1), registration/pipeline.json and each pair's outline overlap picture (step 2),
-necrosis/maps/ and necrosis/calls/necrosis_slides.json (step 3), readout/cyp2e1_readout.json and its contact sheet
-(step 4), results.tsv and results.png (step 5) and view/ (step 6); a step without its files shows as not run, so a
-running or stopped run shows how far it got. Writes <run>/report.html and its pictures to <run>/report/: the overlap
-per registered pair and each H&E with the necrosis map, JPEG, made once per source file. Inline style and script,
-pictures and records by relative path: the page needs no internet and moves with the run folder.
+necrosis/maps/ and necrosis/calls/necrosis_slides.json (step 3), readout/dab_readout.json (or cyp2e1_readout.json) and
+its contact sheet (step 4), results.tsv and results.png (step 5) and view/ (step 6); a step without its files shows as
+not run, so a running or stopped run shows how far it got. Writes <run>/report.html and its pictures to <run>/report/:
+the overlap per registered pair and each H&E with the necrosis map, JPEG, made once per source file. Inline style and
+script, pictures and records by relative path: the page needs no internet and moves with the run folder.
 """
 
 from __future__ import annotations
@@ -346,7 +346,7 @@ def necrosis_part(run: Path, ok: list[dict], jobs: list) -> tuple[str, str, str]
 
 def readout_part(run: Path) -> tuple[str, str, str]:
     """Step 4: status, details and the section."""
-    record = read_json(run / "readout" / "cyp2e1_readout.json")
+    record = read_json(run / "readout" / "dab_readout.json") or read_json(run / "readout" / "cyp2e1_readout.json")
     if record is None:
         log = run / "readout.log"
         if log.exists():

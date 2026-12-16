@@ -19,7 +19,7 @@ Writes into <out> only. A rerun into the same <out> skips the work already done.
    necrosis/calls/ (necrosis_slides.json), a log per slide in necrosis/logs/. Finished maps and calls are kept on a
    rerun.
 4. Readout: the relative DAB readout of every registered stained slide, split by the H&E's necrosis map; a block
-   without an H&E is read out on its reference without the split (scripts/cyp2e1_readout.py) into readout/, its log
+   without an H&E is read out on its reference without the split (scripts/dab_readout.py) into readout/, its log
    in readout.log; kept on a rerun once its record exists.
 5. Results: results.tsv, one row per dose, animal and lobe (tissue, necrotic share, each stain's grade and positive
    share), and results.png / results.pdf (necrotic share per dose and per lobe, each stain's positive share per dose).
@@ -86,8 +86,8 @@ ML = REPO / "ml"
 # the shared model folder on gpu1 (copy on the NAS: image.analysis/slideviz_models/)
 MODEL = Path(os.environ.get("SLIDEVIZ_MODEL", "/data/slideviz/models/necrosis_map_2026-11-22"))
 NECROSIS_RECORD = "necrosis_slides.json"
-READOUT = REPO / "scripts" / "cyp2e1_readout.py"
-READOUT_RECORD = "cyp2e1_readout.json"
+READOUT = REPO / "scripts" / "dab_readout.py"
+READOUT_RECORDS = ("dab_readout.json", "cyp2e1_readout.json")  # the readout's record, the current name first
 # the HTML report after a step (slideviz.report) is stopped after this long
 REPORT_TIMEOUT_S = 1800
 # Okabe-Ito, readable with colour vision deficiency; markers tell lobes apart as well
@@ -98,8 +98,7 @@ TABLE = ["original_name", "stem", "dose_mg_per_kg", "animal", "lobe", "stain", "
 
 
 def find_files(folder: Path) -> tuple[list[Path], list[dict]]:
-    """Every file under folder, linked folders followed once and a .zarr store counted as one file; and a row per
-    folder that could not be listed."""
+    """Every file under folder (linked folders once, a .zarr store as one file) and a row per unlistable folder."""
     found: list[Path] = []
     failed: list[dict] = []
     seen: set[Path] = set()
@@ -269,6 +268,9 @@ def main() -> None:
                              "(default he), e.g. he,cyp3a4")
     parser.add_argument("--check", action="store_true", help="stop after the slide list")
     args = parser.parse_args()
+    if args.modality != Modality.BRIGHTFIELD.value:
+        parser.error(f"{args.modality} slides are not read: the tissue masks, crop fill and DAB readout take RGB "
+                     "brightfield")
     log.setup()
     unknown = [s for s in args.reference if s not in STAINS]
     if unknown:
@@ -322,6 +324,12 @@ def reported(out: Path) -> None:
         logger.warning("the HTML report could not be written (exit %d); see %s", code, log_path)
 
 
+def readout_record(folder: Path) -> Path:
+    """The readout record in folder under either of READOUT_RECORDS, the current name when neither exists."""
+    found = [folder / name for name in READOUT_RECORDS if (folder / name).exists()]
+    return found[0] if found else folder / READOUT_RECORDS[0]
+
+
 def readout(ok: list[dict], out: Path) -> None:
     """Step 4: the relative DAB readout of every registered stained slide, split by the H&E's necrosis map."""
     stains = sorted({r["stain"] for r in ok if r["stain"] != Stain.HE.value})
@@ -329,8 +337,8 @@ def readout(ok: list[dict], out: Path) -> None:
     if not stains or not registered.is_dir():
         logger.info("step 4, readout: no registered stained slide")
         return
-    if (target / READOUT_RECORD).exists():
-        logger.info("step 4, readout: kept, %s", target / READOUT_RECORD)
+    if readout_record(target).exists():
+        logger.info("step 4, readout: kept, %s", readout_record(target))
         return
     logger.info("step 4, readout of %s", ", ".join(stains))
     command = [sys.executable, str(READOUT), "--slides", str(registered), "--stain", *stains, "--out", str(target),
@@ -343,15 +351,15 @@ def readout(ok: list[dict], out: Path) -> None:
     if code:
         logger.error("the readout exited %d; see %s", code, out / "readout.log")
         return
-    measured = json.loads((target / READOUT_RECORD).read_text())["slides_measured"]
-    logger.info("readout: %d slides, %s", len(measured), target / READOUT_RECORD)
+    measured = json.loads(readout_record(target).read_text())["slides_measured"]
+    logger.info("readout: %d slides, %s", len(measured), readout_record(target))
 
 
 def results(ok: list[dict], out: Path) -> None:
     """Step 5: one row per dose, animal and lobe with the necrotic share and each stain's readout, and the figure."""
     path = out / "necrosis" / "calls" / NECROSIS_RECORD
     necrotic = {r["slide"]: r for r in json.loads(path.read_text())["slides"]} if path.exists() else {}
-    path = out / "readout" / READOUT_RECORD
+    path = readout_record(out / "readout")
     measured = json.loads(path.read_text())["slides_measured"] if path.exists() else {}
     registered = {row["slide"]: row for row in recorded(out / "registration" / "pipeline.json")}
     references = {row["reference"] for row in registered.values()}
@@ -361,7 +369,7 @@ def results(ok: list[dict], out: Path) -> None:
     rows = []
     for block, slides in sorted(blocks.items()):
         row = {"dose_mg_per_kg": slides[0]["dose_mg_per_kg"], "animal": slides[0]["animal"],
-               "lobe": slides[0]["sidecar"]["lobe"], "block": block, "tissue_mm2": None, "necrotic_pct": None}
+               "lobe": slides[0]["sidecar"].get("lobe"), "block": block, "tissue_mm2": None, "necrotic_pct": None}
         for s in sorted(slides, key=lambda s: STAINS.index(s["stain"])):
             if s["stain"] == Stain.HE.value:
                 if s["stem"] in necrotic:
@@ -449,7 +457,8 @@ def view(ok: list[dict], out: Path) -> None:
     shown = [*sorted((out / "necrosis" / "calls").glob("*_necrosis.npz")),
              *sorted((out / "necrosis" / "calls").glob(NECROSIS_RECORD)),
              *sorted((out / "necrosis" / "maps").glob("*_attention.npz")),
-             *sorted((out / "readout").glob("*_readout.npz")), *sorted((out / "readout").glob(READOUT_RECORD))]
+             *sorted((out / "readout").glob("*_readout.npz")),
+             *[p for p in [readout_record(out / "readout")] if p.exists()]]
     for path in shown:
         relink(folder / "predictions" / path.name, path)
     # a map named <stem><ending> goes into the layers of sidecar <stem>, with its checksum, writer and inputs
@@ -613,8 +622,7 @@ def register(ok: list[dict], out: Path, jobs: int, reference: list[str]) -> None
 
 
 def slide_list(args: argparse.Namespace, folder: Path, out: Path) -> list[dict]:
-    """Step 1: read the names and headers, print the overview, write the links, sidecars, table and record; the
-    readable slides."""
+    """Step 1: names and headers read, overview printed, links, sidecars, table and record written; readable slides."""
     files, failed = find_files(folder)
     rows = [parse(p) for p in files] + failed
     mark_clashes(rows, folder)

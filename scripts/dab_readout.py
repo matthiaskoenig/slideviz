@@ -186,7 +186,7 @@ def measure(job: tuple) -> dict:
         "necrosis_map": row["necrosis_map"],
         "map": f"position between the window's low (0) and high ({POSITION_SCALE}) DAB, {NO_TISSUE} outside the tissue",
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
-        "writer": "scripts/cyp2e1_readout.py",
+        "writer": "scripts/dab_readout.py",
         # the field the slide was warped with and the H&E's necrosis map that splits the readout
         "parents": ({"nonrigid": registration.nonrigid.sha256} if registration is not None else {})
         | ({"necrosis_map": sha256(calls)} if calls is not None else {}),
@@ -334,7 +334,7 @@ def main() -> None:
         "references": references,
         "slides_measured": {r["stem"]: r["row"] for r in results},
     }
-    (args.out / "cyp2e1_readout.json").write_text(json.dumps(record, indent=1))
+    (args.out / "dab_readout.json").write_text(json.dumps(record, indent=1))
     if args.sheet:
         write_sheet(results, args.sheet)
     print(f"{len(results)} slides, written to {args.out}")

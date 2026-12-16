@@ -20,7 +20,7 @@ WRITERS = {
     LayerKind.PRENECROSIS_SCORE: "scripts/necrosis_slides.py",
     LayerKind.PATCH_MAP: "ml/predict_slide_patches.py",
     LayerKind.ATTENTION: "ml/predict_slide_patches.py",
-    LayerKind.DAB_READOUT: "scripts/cyp2e1_readout.py",
+    LayerKind.DAB_READOUT: "scripts/dab_readout.py",
     LayerKind.LOBULES: "scripts/zonation_layers.py",
     LayerKind.SIMULATED_NECROSIS: "spt_viewer_layers.py",
     LayerKind.FAT_MAP: "steatosis_slides.py",
@@ -77,7 +77,7 @@ def describe_layer(path: Path, root: Path, meta: dict | None = None) -> Layer:
     return Layer(
         id=layer_id(kind, digest),
         kind=kind,
-        path=Path(os.path.relpath(path, root)).as_posix(),  # a link in a view folder stays a path inside it
+        path=Path(os.path.relpath(path, root)).as_posix(),  # a link in a run's view/ folder stays a path inside it
         sha256=digest,
         writer=meta.get("writer") or WRITERS[kind],
         code=meta.get("code") or "unknown",
