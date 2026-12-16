@@ -40,6 +40,7 @@ from slideviz.analysis.masked import to_rgba
 from slideviz.analysis.outline import grade
 from slideviz.analysis.prediction import (
     CALL_LOOK,
+    CALL_RGB,
     NECROSIS_RECORD,
     add_call_layer,
     call_level,
@@ -91,6 +92,12 @@ NAME_SEPARATOR = " · "
 
 # what the necrosis map's layer is called, naming the model that drew it
 NECROSIS_NAME = "necrosis (transformer)"
+
+# the pre-necrosis call map beside the predictions, per H&E slide on the necrosis map's grid (key "call": 1 pale
+# hepatocytes with a nucleus, 255 not measured), drawn in see-through blue like the necrosis map
+PRENECROSIS_SUFFIX = "_prenecrosis.npz"
+PRENECROSIS_NAME = "pre-necrosis (transformer)"
+PRENECROSIS_RGB = (0.0, 114 / 255, 178 / 255)
 
 # what a DAB slide's stored gradient map is called after its stain
 READOUT_NAME = "readout"
@@ -389,10 +396,10 @@ def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
 
 
 @thread_worker
-def placed_maps(maps: list[tuple[Path, list[tuple[int, int]], float, str]]):
-    """Each necrosis map on its H&E slide's pyramid level it is shown on, off the UI thread, with its layer name."""
-    for path, level_shapes, level0_um, name in maps:
-        yield (*call_level(path, level_shapes, level0_um), name)
+def placed_maps(maps: list[tuple[Path, list[tuple[int, int]], float, str, str, tuple]]):
+    """Each call map on its H&E slide's pyramid level it is shown on, off the UI thread, with its layer name and colour."""
+    for path, level_shapes, level0_um, name, key, rgb in maps:
+        yield (*call_level(path, level_shapes, level0_um, key), name, rgb)
 
 
 class SlideList(QWidget):
@@ -899,23 +906,31 @@ class SlideList(QWidget):
         return path if path is not None and path.exists() else None
 
     def _load_necrosis(self, animal: str, shown: list[dict]) -> None:
-        """Add each H&E slide's necrosis map, when one exists, placed on that slide's pyramid off the UI thread."""
+        """Add each H&E slide's necrosis and pre-necrosis maps, when they exist, placed on its pyramid off the UI thread."""
         maps = []
         for opened in shown:
             row = opened["row"]
             path = self._necrosis_map(row["directory"], slide_stem(row))
             if path is None and len(shown) == 1:  # the mouse runs named their maps by animal
                 path = self._necrosis_map(row["directory"], animal)
+            scan = scan_label(row)
             if path is not None:
-                scan = scan_label(row)
                 maps.append((path, opened["level_shapes"], opened["pixel_size_um"],
-                             layer_name(animal, f"{NECROSIS_NAME} {scan}" if scan else NECROSIS_NAME)))
+                             layer_name(animal, f"{NECROSIS_NAME} {scan}" if scan else NECROSIS_NAME), "call_E",
+                             CALL_RGB))
+            directory = settings.predictions_dir(Path(row["directory"]))
+            pre = directory / f"{slide_stem(row)}{PRENECROSIS_SUFFIX}" if directory is not None else None
+            if pre is not None and pre.exists():
+                maps.insert(0, (pre, opened["level_shapes"], opened["pixel_size_um"],
+                                layer_name(animal, f"{PRENECROSIS_NAME} {scan}" if scan else PRENECROSIS_NAME),
+                                "call", PRENECROSIS_RGB))
         if not maps:
             return
         self._set_busy(True)  # Load, Add, Clear and the list stay locked until the maps arrive
-        self._show_activity(f"{animal}: placing {len(maps)} necrosis map{'s' if len(maps) > 1 else ''}")
+        self._show_activity(f"{animal}: placing {len(maps)} call map{'s' if len(maps) > 1 else ''}")
         worker = placed_maps(maps)
-        worker.yielded.connect(lambda placed: add_call_layer(self.viewer, placed[0], placed[1], name=placed[2]))
+        worker.yielded.connect(lambda placed: add_call_layer(self.viewer, placed[0], placed[1], name=placed[2],
+                                                             rgb=placed[3]))
         worker.errored.connect(lambda exc: self.status.setText(f"{animal} necrosis map: {type(exc).__name__}: {exc}"))
         worker.finished.connect(self._map_done)  # emitted after an error too
         self._map_worker = worker
