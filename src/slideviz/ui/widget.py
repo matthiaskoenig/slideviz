@@ -15,12 +15,14 @@ from qtpy.QtWidgets import (
     QCheckBox,
     QComboBox,
     QFormLayout,
+    QFrame,
     QHBoxLayout,
     QLabel,
     QListWidget,
     QListWidgetItem,
     QProgressBar,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QSlider,
     QVBoxLayout,
@@ -98,6 +100,10 @@ NECROSIS_NAME = "necrosis (transformer)"
 PRENECROSIS_SUFFIX = "_prenecrosis.npz"
 PRENECROSIS_NAME = "pre-necrosis (transformer)"
 PRENECROSIS_RGB = (0.0, 114 / 255, 178 / 255)
+# run records beside the predictions with one row per H&E slide: the pre-necrosis map's share (area_pre), the fat
+# map's shares in percent of the liver (fat_pct, macro_pct, micro_pct; region "all" is the whole slide)
+PRENECROSIS_RECORDS = "prenecrosis_slides*.json"
+FAT_RECORDS = "steatosis_slides*.json"
 
 # what a DAB slide's stored gradient map is called after its stain
 READOUT_NAME = "readout"
@@ -413,7 +419,7 @@ class SlideList(QWidget):
         # per data folder, read on first use, then kept: stain reference, readout run, necrosis runs' areas
         self._stain: dict[str, tuple] = {}
         self._readout: dict[str, dict] = {}
-        self._necrosis_areas: dict[str, dict] = {}
+        self._areas: dict[tuple[str, str], dict] = {}
         self._simulated: dict[str, dict] = {}
         self._map_worker = None  # the necrosis map being placed on the H&E pyramid
         # level shapes of the block's reference slide, the grid a non-rigid layer is drawn on
@@ -437,6 +443,12 @@ class SlideList(QWidget):
         self.info.setWordWrap(True)
         self.info.setTextFormat(Qt.TextFormat.RichText)
         self.info.setAlignment(Qt.AlignmentFlag.AlignTop)
+        # a long block scrolls inside the panel, so the controls below stay in view
+        self.info_scroll = QScrollArea()
+        self.info_scroll.setWidget(self.info)
+        self.info_scroll.setWidgetResizable(True)
+        self.info_scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.info_scroll.setFrameShape(QFrame.Shape.NoFrame)
 
         self.hide_background = QCheckBox("Hide background")
         self.hide_background.setChecked(True)
@@ -503,7 +515,7 @@ class SlideList(QWidget):
         layout = QVBoxLayout(self)  # passing self installs it as this widget's layout
         layout.addLayout(filters)
         layout.addWidget(self.list)
-        layout.addWidget(self.info)
+        layout.addWidget(self.info_scroll, stretch=1)
         layout.addWidget(self.hide_background)
         layout.addWidget(self.even_staining)
         layout.addLayout(turn)
@@ -635,7 +647,8 @@ class SlideList(QWidget):
                  f"folder: {'/'.join(Path(directory).parts[-2:])}"]
         sidecars = [sidecar for sidecar in map(self._sidecar, slides) if sidecar is not None]
         pieces = {sidecar.pieces_lab for sidecar in sidecars if sidecar.pieces_lab}
-        lines.extend(f"pieces on the section (lab label): {label}" for label in sorted(pieces))
+        if pieces:
+            lines.append(f"pieces on the section (lab label): {' / '.join(sorted(pieces))}")
         grades = {sidecar.grade_lab for sidecar in sidecars if sidecar.grade_lab}
         lines.extend(f"lab grade: {grade}" for grade in sorted(grades))
         named = set(map(self._named_reference, slides))
@@ -654,13 +667,15 @@ class SlideList(QWidget):
                 lines.extend(details)
 
         lines.extend(self._necrosis_lines(directory, animal_name(block, slides[0]["substance"]), slides))
+        lines.extend(self._prenecrosis_lines(directory, slides))
+        lines.extend(self._fat_lines(directory, slides))
         lines.extend(self._simulated_lines(directory, slides))
         lines.extend(self._readout_lines(directory, slides))
         self.info.setText("<br>".join(lines))
 
     def _necrosis_lines(self, directory: str, animal: str, slides: list) -> list[str]:
         """Info lines with each H&E slide's necrotic share from the necrosis run's record of its data folder."""
-        record = self._necrosis_record(directory)
+        record = self._area_record(directory, NECROSIS_RECORDS)
         he = [row for row in slides if row["stain"] == REFERENCE_STAIN]
         found = [(row, record.get(slide_stem(row))) for row in he]
         if len(he) == 1 and found[0][1] is None:  # the mouse runs keyed their rows by animal
@@ -692,30 +707,60 @@ class SlideList(QWidget):
             self._readout[data] = newest
         return self._readout[data]
 
-    def _necrosis_record(self, data: str) -> dict:
-        """Areas per slide and per animal from the newest necrosis run record beside a data folder, read once."""
-        if data not in self._necrosis_areas:
+    def _prenecrosis_lines(self, directory: str, slides: list) -> list[str]:
+        """Info lines with each H&E slide's pre-necrotic share from the newest pre-necrosis run record."""
+        record = self._area_record(directory, PRENECROSIS_RECORDS)
+        lines = []
+        for row in slides:
+            mapped = record.get(slide_stem(row)) if row["stain"] == REFERENCE_STAIN else None
+            if mapped is None or mapped.get("area_pre") is None:
+                continue
+            scan = scan_label(row)
+            lines.append(f"<br><b>Pre-necrosis{' ' + scan if scan else ''}</b> (pre-necrosis map, "
+                         f"{mapped['written'][:10]})")
+            lines.append(f"{mapped['area_pre']:.1%} of tissue without lumina")
+        return lines
+
+    def _fat_lines(self, directory: str, slides: list) -> list[str]:
+        """Info lines with each H&E slide's fat, macro and micro shares from the newest fat map run record."""
+        record = self._area_record(directory, FAT_RECORDS)
+        lines = []
+        for row in slides:
+            mapped = record.get(slide_stem(row)) if row["stain"] == REFERENCE_STAIN else None
+            if mapped is None or mapped.get("fat_pct") is None:
+                continue
+            lines.append(f"<br><b>Fat</b> (fat map, {mapped['written'][:10]})")
+            lines.append(f"{mapped['fat_pct']:.1f}% of the liver: macro {mapped['macro_pct']:.1f}%, "
+                         f"micro {mapped['micro_pct']:.1f}%")
+        return lines
+
+    def _area_record(self, data: str, pattern: str) -> dict:
+        """Rows per slide and per animal from the run records matching `pattern` beside a data folder, newest first."""
+        if (data, pattern) not in self._areas:
             areas: dict = {}
-            self._necrosis_areas[data] = areas
+            self._areas[(data, pattern)] = areas
             directory = settings.predictions_dir(Path(data))
-            paths = sorted(directory.glob(NECROSIS_RECORDS)) if directory is not None and directory.is_dir() else []
+            paths = sorted(directory.glob(pattern)) if directory is not None and directory.is_dir() else []
             records = []
             for path in paths:
                 try:
                     record = json.loads(path.read_text())
-                    written, rows = record["written"], record["slides"]
+                    written = record["written"]
+                    rows = record["slides"] if "slides" in record else record["rows"]
                     if not isinstance(written, str) or not all(isinstance(row, dict) for row in rows):
                         raise ValueError("'written' is not text or 'slides' holds no rows")
                     records.append((written, rows))
                 except (OSError, ValueError, KeyError, TypeError) as exc:
-                    log.warning("unreadable necrosis record %s: %s", path, exc)
+                    log.warning("unreadable run record %s: %s", path, exc)
             for written, rows in sorted(records, key=lambda r: r[0], reverse=True):
                 for row in rows:
+                    if row.get("region", "all") != "all":  # the fat record adds one row per liver piece
+                        continue
                     # rows name their slide; the mouse runs' rows name their animal, None outside training
                     for key in (row.get("slide"), row.get("animal")):
                         if key:
                             areas.setdefault(key, row | {"written": written})
-        return self._necrosis_areas[data]
+        return self._areas[(data, pattern)]
 
     def _simulated_lines(self, directory: str, slides: list) -> list[str]:
         """Info lines with each H&E slide's simulated necrotic share per lobule position, from the newest run record."""
@@ -763,6 +808,8 @@ class SlideList(QWidget):
                     and found.get("necrotic_pct", 0) >= NECROTIC_SHOWN_PCT):
                 lines.append(f"{found['positive_necrotic_pct']:.1f}% of necrotic tissue")
             lines.append(f"{found['positive_pct']:.1f}% of all tissue")
+            if found.get("positive_nonwhite_pct") is not None:
+                lines.append(f"{found['positive_nonwhite_pct']:.1f}% of non-white tissue")
         return lines
 
     def _selected(self) -> tuple[str, str] | None:
