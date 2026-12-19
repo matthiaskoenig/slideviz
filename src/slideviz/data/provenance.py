@@ -27,7 +27,7 @@ WRITERS = {
     LayerKind.NECROSIS_LABEL: "necrosis label export",
     LayerKind.NOT_LIVER: "liver check probe",
     LayerKind.LUMEN: "scripts/necrosis_lumen.py",
-    LayerKind.GS_ZONE: "species readout",
+    LayerKind.GS_ZONE: "scripts/species_readout.py",
 }
 
 # the meta keys copied into a layer's parameters, per kind
