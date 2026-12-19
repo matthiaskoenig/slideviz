@@ -11,8 +11,10 @@ The pipeline steps a reported result depends on.
 | `export_field_tiles.py` | overlapping tiles over a whole slide or a field |
 | `necrosis_lumen.py`, `necrosis_slides.py` | lumen masks, then the necrosis map's calls and areas |
 | `flatten_fields.py`, `dab_readout.py` | stain flattening fields, then the DAB readout of every IHC stain |
+| `readout_run.py` | the DAB readout and the results table of a slide set on an existing registration run and necrosis run |
+| `species_readout.py` | DAB readout of the species set on its H&E grid: stained share, GS zones, lobules and stain profiles |
 | `zonation_layers.py`, `zonation_profiles.py` | zonation landscape and lobule borders per DAB slide, then stain profiles along the lobule position |
-| `rat_readouts/` | rat readouts around the necrosis map's edge (red cells, HMGB1, CYP1A2): `rat_readout.py` per block, `counting_runs.py` and `summarise.py` over all, helpers `common.py` and `rat_rules.py` |
+| `rat_readouts/` | rat readouts around the necrosis map's edge (red cells, HMGB1, CYP1A2): `rat_readout.py` per block, `counting_runs.py` and `summarise.py` over all, `area_depth.py` the depth of the necrotic areas, helpers `common.py` and `rat_rules.py` |
 | `steatosis_slides.py` | whole-slide fat of the species H&E, macro and micro on the measured liver, with focus floors |
 | `lobe_readout.py` | the final pre-necrosis call and pre-necrotic share of every Jena H&E lobe beside its necrotic share |
 | `landmarks.py` | hand landmarks for registration error |
