@@ -170,6 +170,7 @@ class LayerKind(StrEnum):
     NECROSIS_LABEL = "necrosis_label"  # the checked necrosis label
     NOT_LIVER = "not_liver"  # tissue the liver check marks as not liver
     LUMEN = "lumen"  # scripts/necrosis_lumen.py lumen mask, named by the animal
+    GS_ZONE = "gs_zone"  # species readout: GS central zones and lobule borders on the H&E grid
 
 
 # file name ending per kind: a layer of slide <stem> is <stem><ending> (a lumen mask: <animal><ending>)
@@ -187,6 +188,7 @@ LAYER_SUFFIX = {
     LayerKind.NECROSIS_LABEL: "_necrosis_label.npz",
     LayerKind.NOT_LIVER: "_not_liver.npz",
     LayerKind.LUMEN: "_lumen.npz",
+    LayerKind.GS_ZONE: "_gs_zone.npz",
 }
 
 # a file's id: a kind word, then the first 16 hex digits of its sha256
