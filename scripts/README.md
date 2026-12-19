@@ -18,6 +18,7 @@ The pipeline steps a reported result depends on.
 | `rat_readouts/` | rat readouts around the necrosis map's edge (red cells, HMGB1, CYP1A2): `rat_readout.py` per block, `counting_runs.py` and `summarise.py` over all, `area_depth.py` the depth of the necrotic areas, helpers `common.py` and `rat_rules.py` |
 | `steatosis_slides.py` | whole-slide fat of the species H&E, macro and micro on the measured liver, with focus floors |
 | `lobe_readout.py` | the final pre-necrosis call and pre-necrotic share of every Jena H&E lobe beside its necrotic share |
+| `lobe_liver_shares.py`, `lobe_stats.py` | liver-only positive and necrotic shares per H&E lobe from the checked lobe labels, then the lobe and animal tables, group tests, lobe effects and correlations |
 | `landmarks.py` | hand landmarks for registration error |
 | `mesh_inputs.py` | outline, lumina with their zonation classes, necrosis map and CYP2E1 map of a field or section on one grid, for `mesh/` |
 | `write_scene.py` | scene.json and the zonation, CYP2E1 and necrosis maps (Zarr) of tagged polygons (`--polygons`, `mesh/polygons.py` output, `--size-um SMALL:LARGE`), meshed by voxstrata; names the slide frame (`slide.name` the H&E slide of the lobules file, `slide.um_per_px` its level-0 pixel size read from the slide in `--slides`) |
