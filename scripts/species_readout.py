@@ -41,7 +41,7 @@ INK_BROWN = 10  # red minus blue of ink at most this many levels
 INK_MIN_UM2 = 500.0  # smallest ink blob
 INK_EDGE_UM = 1000.0  # ink counts within this distance of the section outline
 INK_GROW_UM = 5.0  # ink grown by this much, square
-MARGIN_UM = 150.0  # --liver: liver and other pieces of the H&E probe grown by this much on the DAB slide
+
 FLAT_MAX = 0.5  # share of windows without zonation above which a slide is flagged
 # share rule per stain: "window" the relative readout, "slide" Otsu over the measured liver
 RULE = {"gs": "slide", "cyp1a2": "window", "cyp2d6": "window", "cyp3a4": "window", "cyp2e1": "window"}
@@ -55,7 +55,7 @@ MIN_BIN_MM2 = 0.25  # smallest measured liver of a drawn profile bin, about one 
 DAB_SETTINGS = ("WORK_UM", "GLASS_OD", "SMOOTH_UM", "WINDOW_UM", "STEP_UM", "CELL_UM", "LOW_Q", "HIGH_Q",
                 "MIDPOINT", "CONTRAST_MIN", "WINDOW_TISSUE_MIN")
 TISSUE_SETTINGS = ("LUMEN_OPEN_UM", "LUMEN_MIN_UM2", "RIM_UM")
-SETTINGS = ("INK_DARK", "INK_RATIO", "INK_BROWN", "INK_MIN_UM2", "INK_EDGE_UM", "INK_GROW_UM", "MARGIN_UM", "FLAT_MAX",
+SETTINGS = ("INK_DARK", "INK_RATIO", "INK_BROWN", "INK_MIN_UM2", "INK_EDGE_UM", "INK_GROW_UM", "FLAT_MAX",
             "RULE", "GS_MIN_UM2", "PROFILE_UM", "DIST_STEP_UM", "DIST_MAX_UM", "P_BINS", "MIN_BIN_MM2")
 RANK = {name: i for i, name in enumerate(GRADES)}  # Excellent 0 to Bad 3
 # Okabe-Ito colour, line style and marker per stain
@@ -90,26 +90,6 @@ def on_grid(mask: np.ndarray, shape: tuple[int, int]) -> np.ndarray:
     return mask[np.ix_(rows, cols)]
 
 
-def liver_mask(liver_dir: Path | None, he_stem: str, level0_shape: tuple[int, int]) -> tuple[np.ndarray | None, int]:
-    """Kept area on the H&E probe grid (liver minus other pieces, each grown by MARGIN_UM) and the other count."""
-    if liver_dir is None:
-        return None, 0
-    path = liver_dir / f"{he_stem}_liver.npz"
-    if not path.exists():
-        return None, 0
-    with np.load(path) as stored:
-        if tuple(int(v) for v in stored["level0_shape"]) != tuple(level0_shape):
-            raise RuntimeError(f"{path.name}: level-0 shape {stored['level0_shape']} is not {level0_shape}")
-        liver = stored["liver"].astype(bool)
-        other = (stored["labels"] > 0) & ~liver
-        level_um = float(stored["level_um"])
-        others = len(stored["pieces"]) - len(stored["liver_pieces"])
-    kept = ndimage.distance_transform_edt(~liver) * level_um <= MARGIN_UM
-    if other.any():
-        kept &= ndimage.distance_transform_edt(~other) * level_um > MARGIN_UM
-    return kept, int(others)
-
-
 def ink_mask(rgb: np.ndarray, outline: np.ndarray, coarse_um: float, um: float) -> tuple[np.ndarray, np.ndarray]:
     """Ink on one RGB level (grey to black blobs near the outline, grown) and the plain dark pixels."""
     from skimage.morphology import remove_small_objects
@@ -134,7 +114,7 @@ def otsu(values: np.ndarray) -> float:
 
 def measure(job: tuple) -> dict:
     """One DAB slide on its H&E grid: readout, liver and ink masks, numbers; its maps into <out>/maps."""
-    stem, slides, liver_dir, out, threads = job
+    stem, slides, out, threads = job
     import dask
 
     dask.config.set(scheduler="threads", num_workers=threads)
@@ -164,9 +144,7 @@ def measure(job: tuple) -> dict:
     ink, dark = ink_mask(rgb, outline, coarse_um, um)
     dark_pct = pct((dark & inside).sum(), inside.sum())
     del dark
-    found, others = liver_mask(liver_dir, registration.reference, he_shapes[0])
-    liver = on_grid(found, inside.shape) if found is not None else np.ones(inside.shape, bool)
-    kept = inside & liver & ~ink
+    kept = inside & ~ink
 
     positive, smoothed, levels = dab.relative_readout(rgb, glass, kept, um)
     measured = positive != 2
@@ -190,10 +168,8 @@ def measure(job: tuple) -> dict:
         "diet_weeks": side.get("diet_weeks"), "stain": side.get("stain"), "reference": registration.reference,
         "outline_dice": round(dice, 4) if dice is not None else None,
         "grade": grade(dice) if dice is not None else None,
-        "liver_checked": found is not None or crop_kept is not None,
-        "other_pieces_he": others,
+        "liver_checked": crop_kept is not None,
         "tissue_mm2": round(float(inside.sum()) * area, 2),
-        "non_liver_pct": pct((inside & ~liver).sum(), inside.sum()),
         "ink_pct": pct((ink & inside).sum(), inside.sum()),
         "dark_pct": dark_pct,
         "measured_mm2": round(float(measured.sum()) * area, 2),
@@ -224,7 +200,7 @@ def measure(job: tuple) -> dict:
     print(f"{stem}: {row['grade']}, liver {row['measured_mm2']} mm2, share {row['share_pct']} % {rule} rule "
           f"(all liver {row['share_pct_all']} %, window {row['window_pct']} %, slide rule {row['slide_rule_pct']} %), "
           f"ink {row['ink_pct']} % "
-          f"(dark {row['dark_pct']} %), non-liver {row['non_liver_pct']} %, white {row['white_pct']} %, "
+          f"(dark {row['dark_pct']} %), white {row['white_pct']} %, "
           f"flat {row['flat_windows']}, {row['seconds']} s", flush=True)
     return row
 
@@ -244,7 +220,7 @@ def measure_step(args: argparse.Namespace) -> None:
     chosen = chosen_slides(args.slides, list(STAINS), args.blocks)
     stems = [stem for stem, side in chosen.items() if side.get("registration")]
     unregistered = sorted(set(chosen) - set(stems))
-    jobs = [(stem, args.slides, args.liver, args.out, args.threads) for stem in stems]
+    jobs = [(stem, args.slides, args.out, args.threads) for stem in stems]
     with Pool(min(args.workers, len(jobs))) as pool:
         results = pool.map(measure_or_error, jobs, chunksize=1)
     rows = [r for r in results if "error" not in r]
@@ -254,7 +230,7 @@ def measure_step(args: argparse.Namespace) -> None:
                 | {name: globals()[name] for name in SETTINGS})
     (args.out / "measure.json").write_text(json.dumps({
         "written": now(), **provenance(), "slides": str(args.slides),
-        "liver": str(args.liver) if args.liver else "liver-only crops (tissue.crop_liver)", "settings": settings,
+        "liver": "liver-only crops (tissue.crop_liver)", "settings": settings,
         "unregistered": unregistered, "failed": failed,
         "rows": rows}, indent=1))
     print(f"{len(rows)} slides measured, {len(failed)} failed: {', '.join(failed) or 'none'}; "
@@ -626,8 +602,6 @@ def main() -> None:
     parser.add_argument("--stems", nargs="*", help="ink: slide stems in --slides")
     parser.add_argument("--out", type=Path, required=True, help="run folder: maps/, measure.json, profiles.json")
     parser.add_argument("--slides", type=Path, help="measure: the registration run's slides/ folder")
-    parser.add_argument("--liver", type=Path, default=None,
-                        help="measure: folder of <H&E stem>_liver.npz liver probes of whole-slide scans")
     parser.add_argument("--blocks", nargs="*", help="measure: only stems containing one of these")
     parser.add_argument("--workers", type=int, default=8)
     parser.add_argument("--threads", type=int, default=2, help="measure: dask threads per worker")
