@@ -10,6 +10,7 @@ The pipeline steps a reported result depends on.
 | `field_patch_labels.py`, `lobe_patch_labels.py` | tiles and per-patch labels from labelled square fields, or from checked whole-lobe labels |
 | `export_field_tiles.py` | overlapping tiles over a whole slide or a field |
 | `necrosis_lumen.py`, `necrosis_slides.py` | lumen masks, then the necrosis map's calls and areas |
+| `necrosis_run.py` | necrosis maps and calls of every H&E in a folder, by the model folder or by the heads fitted without the animal |
 | `flatten_fields.py`, `dab_readout.py` | stain flattening fields, then the DAB readout of every IHC stain |
 | `readout_run.py` | the DAB readout and the results table of a slide set on an existing registration run and necrosis run |
 | `species_readout.py` | DAB readout of the species set on its H&E grid: stained share, GS zones, lobules and stain profiles |
