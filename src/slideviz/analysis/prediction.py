@@ -33,12 +33,6 @@ CALL_LOOK = {
 }
 
 
-def read_lumen(path: Path) -> tuple[np.ndarray, float]:
-    """A slide's lumen mask and its um/px from a necrosis_lumen.py file."""
-    with np.load(path) as stored:
-        return stored["lumen"], float(stored["lumen_um"])
-
-
 def read_calls(path: Path, key: str = "call_E") -> tuple[np.ndarray, dict]:
     """A necrosis_slides.py call map and its record."""
     with np.load(path) as stored:

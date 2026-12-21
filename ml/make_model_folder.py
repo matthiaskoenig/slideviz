@@ -1,15 +1,16 @@
 """Build a shared map model folder from a train_patch_head.py output: heads, tile geometry, stain reference, encoder
 weights, model.json and a README.
 
-    cd ~/Projects/slideviz/ml && uv run --no-sync python make_model_folder.py --heads <train_patch_head.py output> \
-        --out /data/slideviz/models/<name> --name "<what the heads map>" [--stain-reference <stain_stats.py output>]
+    uv run --no-sync python make_model_folder.py --heads <train_patch_head.py output> --out <model folder> \
+        --name "<what the heads map>" --hf <encoder's Hugging Face cache folder> \
+        [--stain-reference <stain_stats.py output>]
 
 predict_slide_patches.py needs only this folder: the heads (one per held-out animal), the pixel size and edge of the
 training tiles, the stain reference, and the Lunit encoder in a Hugging Face cache (HF_HUB_CACHE=<out>/hf,
 HF_HUB_OFFLINE=1), so nothing downloads at run time. Heads whose record lists their caches (train_patch_head.py with
-several caches or --stages) also get the caches in model.json: per cache its study, kind, animals, training slides
+several caches) also get the caches in model.json: per cache its study, kind, animals, training slides
 with their animals and how its tiles were coloured, so a training slide is scored by its own held-out head without
-the training data. Stage heads add stages, stage_label, stage_scores and the cascade. The stain reference is the
+the training data. The stain reference is the
 matched caches' reference when any cache was matched (--stain-reference must then be that file or have its sha256),
 else the one given, for slides outside training; none is copied when neither applies.
 """
@@ -25,7 +26,6 @@ from pathlib import Path
 
 import numpy as np
 
-HF = Path("/data/slideviz/models/necrosis_map_2026-11-22/hf/models--1aurent--vit_small_patch8_224.lunit_dino")
 LICENCE = "The Lunit weights are for non-commercial research use (Lunit licence)."
 
 
@@ -35,7 +35,7 @@ def sha256(path: Path) -> str:
 
 
 def cache_entries(results: dict) -> list[dict]:
-    """Per training cache: study, kind, folders, animals, training slides with their animals, colour and score files."""
+    """Per training cache: study, kind, folders, animals, training slides with their animals, colour and score file."""
     entries = []
     for k, c in enumerate(results["caches"]):
         meta = json.loads((Path(c["embeddings"]) / "embeddings_meta.json").read_text())
@@ -56,7 +56,7 @@ def cache_entries(results: dict) -> list[dict]:
                         "slides": dict(sorted(slides.items())), "stain_matched": matched,
                         "stain_reference": reference if matched else None,
                         "stain_reference_sha256": recorded if matched else None,
-                        "scores": c["scores"] if isinstance(c["scores"], list) else [c["scores"]]})
+                        "scores": c["scores"]})
     return entries
 
 
@@ -79,11 +79,10 @@ def pick_reference(entries: list[dict] | None, given: Path | None) -> Path | Non
 
 def readme(model: dict) -> str:
     """The folder's README from model.json."""
-    stages = model.get("stage_label") or ["necrosis"]
     lines = [f"# {model['name']}", "",
              (f"Frozen encoder {model['encoder']} and linear heads on its {model['grid'][0]} x {model['grid'][1]} "
               f"patch descriptions of {model['tile']['tile_um']:.0f} um tiles at {model['tile']['um_per_px']:.4f} "
-              f"um/px; {model['heads']} heads, one fitted without each training animal; stages: {', '.join(stages)}."),
+              f"um/px; {model['heads']} heads, one fitted without each training animal."),
              ""]
     if model.get("caches"):
         for e in model["caches"]:
@@ -94,7 +93,7 @@ def readme(model: dict) -> str:
         lines.append(f"A training slide: {model['training_slide_rule']}. Any other slide: {model['new_slide_rule']}.")
     else:
         lines.append(f"Every slide: {model['new_slide_rule']}.")
-    lines += ["", "- heads.npz: the heads (mean, scale, coef, intercept, cutoff per animal; stage_* per stage)",
+    lines += ["", "- heads.npz: the heads (mean, scale, coef, intercept, cutoff per animal)",
               "- model.json: tile geometry, encoder settings, caches, checksums, sources",
               "- stain_reference.json: the colour target tiles are matched onto (Reinhard in LAB), where present",
               ("- hf/: the encoder weights as a Hugging Face cache; run with HF_HUB_CACHE=<this folder>/hf and "
@@ -110,7 +109,7 @@ def main() -> None:
     parser.add_argument("--name", required=True, help="what the heads map and from which labels, one line")
     parser.add_argument("--stain-reference", type=Path, default=None,
                         help="stain_stats.py output for slides outside training; the matched caches' by default")
-    parser.add_argument("--hf", type=Path, default=HF, help="the encoder's Hugging Face cache folder")
+    parser.add_argument("--hf", type=Path, required=True, help="the encoder's Hugging Face cache folder")
     args = parser.parse_args()
     if args.out.exists():
         raise SystemExit(f"{args.out} exists; give a new name")
@@ -131,7 +130,6 @@ def main() -> None:
     heads = np.load(args.out / "heads.npz")
     um_per_px = float(np.median(list(geometry["um_per_px"].values())))
     (size_px,) = geometry["size_px"]
-    staged = "stages" in heads.files
     model = {
         "name": args.name,
         "built": datetime.now(UTC).isoformat(timespec="seconds"),
@@ -143,8 +141,7 @@ def main() -> None:
         "timm": embedded["timm"],
         "tile": {"um_per_px": um_per_px, "size_px": size_px, "tile_um": size_px * um_per_px,
                  "level": geometry["level"], "input": geometry["input"]},
-        "new_slide_rule": ("per stage the mean score of all heads, cutoff the mean of theirs" if staged
-                           else "mean score of all heads, cutoff the mean of theirs"),
+        "new_slide_rule": "mean score of all heads, cutoff the mean of theirs",
         "training": {"heads_dir": str(args.heads), "labels": str(labels_dir), "embeddings": str(embeddings_dir),
                      "hard_negatives": results.get("hard_negatives"), "split": results.get("split"),
                      "mean_absolute_area_error": results.get("mean_absolute_area_error")},
@@ -154,14 +151,10 @@ def main() -> None:
         model["training"].update(summary=results.get("summary"), flags=results.get("flags"),
                                  cutoff_rule=results.get("cutoff_rule"))
         model["caches"] = entries
-        model["training_slide_rule"] = ("a slide listed in a cache's slides, or with stage heads a slide whose tiles "
-                                        "name one training animal (as such or with its dose in front, 281mg_m3) at "
-                                        "the dose heads.npz records, is scored by the head fitted without that "
-                                        "animal, against that head's cutoff, per stage")
-    if staged:
-        model.update(stages=[str(s) for s in heads["stages"]], stage_label=[str(s) for s in heads["stage_label"]],
-                     stage_scores=[str(s) for s in heads["stage_scores"]],
-                     cascade=str(heads["cascade"]) if "cascade" in heads.files else None)
+        model["training_slide_rule"] = ("a slide listed in a cache's slides, or a slide whose tiles name one "
+                                        "training animal (as such or with its dose in front) at the dose heads.npz "
+                                        "records, is scored by the head fitted without that animal, against that "
+                                        "head's cutoff")
     (args.out / "README.md").write_text(readme(model))
     for path in sorted(p for p in args.out.rglob("*") if p.is_file() and not p.is_symlink()):
         model["files"][str(path.relative_to(args.out))] = sha256(path)

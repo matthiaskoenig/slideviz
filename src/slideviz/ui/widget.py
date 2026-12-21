@@ -41,7 +41,6 @@ from slideviz.analysis.flatten import load as load_flattening
 from slideviz.analysis.masked import to_rgba
 from slideviz.analysis.outline import grade
 from slideviz.analysis.prediction import (
-    CALL_LOOK,
     CALL_RGB,
     NECROSIS_RECORD,
     add_call_layer,
@@ -145,25 +144,6 @@ STEP_COLOURS = Colormap(
 
 # a flat view needs no depth test; with one, layers on the same plane can hide each other's lines
 FLAT_BLENDING = "translucent_no_depth"
-
-# spt_viewer_layers.py output beside the predictions, per H&E slide, on the CYP2E1 readout's grid: per lobule position
-# the SPT simulated necrosis (0 to SIMULATED_SCALE for 0 to 1) and the pattern-6 CYP2E1 (the healthy CYP2E1 of
-# pattern 6, the model's input, at the position, stored as a readout position); the run's record holds each slide's simulated share per layer
-SIMULATED_SUFFIX = "_simulated_necrosis.npz"
-SIMULATED_RECORDS = "simulated_necrosis*.json"
-SIMULATED_NAME = "necrosis (SPT simulation)"
-PATTERN_NAME = "CYP2E1 pattern 6 (SPT input)"
-SIMULATED_SCALE = 250
-SIMULATED_RGB = (230 / 255, 159 / 255, 0.0)  # Okabe-Ito orange, the simulation's colour in the SPT report
-# opacity follows the value: clear at 0, the layer's opacity at 1
-SIMULATED_LOOK = {
-    "colormap": {"colors": [[0.0, 0.0, 0.0, 0.0], [*SIMULATED_RGB, 1.0]], "controls": [0.0, 1.0],
-                 "interpolation": "linear", "name": SIMULATED_NAME},
-    "contrast_limits": (0.0, float(SIMULATED_SCALE)),
-    "opacity": CALL_LOOK["opacity"],
-    "blending": "translucent_no_depth",
-    "interpolation2d": "nearest",
-}
 
 # ml/predict_slide_patches.py output beside the predictions, per H&E slide: where the frozen encoder's summary token
 # looks, per patch-sized block, log2 as uint8 codes (0: no tile); shown from ATTENTION_SHOWN_LOG2[0] to [1]
@@ -378,35 +358,6 @@ def sidecar_folder(row) -> Path:
     return Path(row["directory"]) if file.parts[:1] == ("..",) else (Path(row["directory"]) / file).parent
 
 
-def simulated_layers(path: Path, animal: str, reference: str) -> list[Image]:
-    """The stored SPT layers of one H&E slide, hidden: per lobule position the simulated necrosis and the pattern-6 CYP2E1."""
-    import numpy as np
-
-    with np.load(path) as stored:
-        if str(stored["reference"]) != reference:
-            raise ValueError(f"drawn on {stored['reference']}, not on {reference}")
-        shape = tuple(int(v) for v in stored["shape"])
-        um = float(stored["um_per_px"])
-        labels, kinds = json.loads(str(stored["labels"])), json.loads(str(stored["kinds"]))
-        values = {key: stored[key] for key in labels}
-    # the lobule position joins the name only when the file holds more than one
-    several = len(set(labels.values())) > 1
-    layers = []
-    for key, value in values.items():
-        if value.shape != shape:
-            raise ValueError(f"{key} is {value.shape}, not {shape}")
-        # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
-        place = {"scale": (um, um), "units": "um", "visible": False}
-        if kinds[key] == "necrosis":
-            what = f"{SIMULATED_NAME}, {labels[key]}" if several else SIMULATED_NAME
-            layers.append(Image(value, name=layer_name(animal, what), **place, **SIMULATED_LOOK))
-        else:
-            what = f"{PATTERN_NAME}, {labels[key]}" if several else PATTERN_NAME
-            layers.append(Image(gradient_steps(value), name=layer_name(animal, what), **place, colormap=STEP_COLOURS,
-                                opacity=STEP_OPACITY, contrast_limits=(0, STEPS), interpolation2d="nearest"))
-    return layers
-
-
 @thread_worker
 def placed_maps(maps: list[tuple[Path, list[tuple[int, int]], float, str, str, tuple]]):
     """Each call map on its H&E slide's pyramid level it is shown on, off the UI thread, with its layer name and colour."""
@@ -426,7 +377,6 @@ class SlideList(QWidget):
         self._stain: dict[str, tuple] = {}
         self._readout: dict[str, dict] = {}
         self._areas: dict[tuple[str, str], dict] = {}
-        self._simulated: dict[str, dict] = {}
         self._map_worker = None  # the necrosis map being placed on the H&E pyramid
         # level shapes of the block's reference slide, the grid a non-rigid layer is drawn on
         self._reference_shapes: list[tuple[int, int]] = []
@@ -675,7 +625,6 @@ class SlideList(QWidget):
         lines.extend(self._necrosis_lines(directory, animal_name(block, slides[0]["substance"]), slides))
         lines.extend(self._prenecrosis_lines(directory, slides))
         lines.extend(self._fat_lines(directory, slides))
-        lines.extend(self._simulated_lines(directory, slides))
         lines.extend(self._readout_lines(directory, slides))
         self.info.setText("<br>".join(lines))
 
@@ -768,35 +717,6 @@ class SlideList(QWidget):
                         if key:
                             areas.setdefault(key, row | {"written": written})
         return self._areas[(data, pattern)]
-
-    def _simulated_lines(self, directory: str, slides: list) -> list[str]:
-        """Info lines with each H&E slide's simulated necrotic share per lobule position, from the newest run record."""
-        record = self._simulated_record(directory)
-        lines = []
-        for row in slides:
-            shares = record.get("slides", {}).get(slide_stem(row))
-            if row["stain"] != REFERENCE_STAIN or not shares:
-                continue
-            lines.append(f"<br><b>Simulated necrosis</b> (SPT, best fit, {record['written'][:10]})")
-            lines.extend(f"{record['layers'][key]['label']}: {share:.0f}%" for key, share in shares.items())
-        return lines
-
-    def _simulated_record(self, data: str) -> dict:
-        """The newest simulated necrosis run record beside a data folder, read once and kept."""
-        if data not in self._simulated:
-            newest: dict = {}
-            directory = settings.predictions_dir(Path(data))
-            paths = sorted(directory.glob(SIMULATED_RECORDS)) if directory is not None and directory.is_dir() else []
-            for path in paths:
-                try:
-                    record = json.loads(path.read_text())
-                except (OSError, ValueError) as exc:
-                    log.warning("unreadable simulated necrosis record %s: %s", path, exc)
-                    continue
-                if record.get("written", "") > newest.get("written", ""):
-                    newest = record
-            self._simulated[data] = newest
-        return self._simulated[data]
 
     def _readout_lines(self, directory: str, slides: list) -> list[str]:
         """Info lines with the DAB-positive share of each measured DAB slide in the block."""
@@ -1036,24 +956,6 @@ class SlideList(QWidget):
                 visible=False,
             )
 
-    def _load_simulated(self, slides: list) -> None:
-        """Add each H&E slide's stored SPT layers, hidden, on that slide's grid."""
-        directory = settings.predictions_dir(Path(slides[0]["directory"]))
-        if directory is None or not directory.is_dir():
-            return
-        for row in slides:
-            path = directory / f"{slide_stem(row)}{SIMULATED_SUFFIX}"
-            if row["stain"] != REFERENCE_STAIN or not path.exists():
-                continue
-            try:
-                layers = simulated_layers(path, animal_name(row["serial_block"], row["substance"]), slide_stem(row))
-            except (OSError, ValueError, KeyError) as exc:
-                log.exception("could not load simulated necrosis %s", path)
-                self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
-                continue
-            for layer in layers:
-                self.viewer.add_layer(layer)
-
     def _load_classes(self, shown: list[dict]) -> None:
         """Add each class map of the H&E slides shown in their own frame, hidden, on that slide's grid."""
         for opened in shown:
@@ -1167,7 +1069,6 @@ class SlideList(QWidget):
             # CYP2E1 first, the see-through necrosis on top, their overlap mixed
             self._load_readouts(slides)
             self._load_lobules(slides)
-            self._load_simulated(slides)
             self._load_classes(state["he"])
             self._load_attention(slides)
             self._load_necrosis(animal, state["he"])

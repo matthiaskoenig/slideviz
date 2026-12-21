@@ -1,4 +1,4 @@
-"""Embed exported slide tiles with the frozen HepatoBench encoder.
+"""Embed exported slide tiles with the frozen encoder.
 
     uv run python embed_tiles.py --tiles <tiles> \
         --out <embeddings>

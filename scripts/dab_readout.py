@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image, ImageDraw
 
-from slideviz.analysis import dab, flatten, tissue
+from slideviz.analysis import dab, tissue
 from slideviz.analysis.dab import (
     NO_TISSUE,
     POSITION_SCALE,
@@ -23,7 +23,6 @@ from slideviz.analysis.dab import (
     relative_position,
     relative_readout,
 )
-from slideviz.analysis.flatten import FLATTEN_DIR
 from slideviz.analysis.outline import grade
 from slideviz.analysis.prediction import NECROSIS_RECORD, calls_on_level
 from slideviz.analysis.tiling import pick_level_um
@@ -113,8 +112,8 @@ def readout(rgb: np.ndarray, glass: np.ndarray, outline: np.ndarray, um_per_px: 
 
 
 def measure(job: tuple) -> dict:
-    """One DAB slide: readout and gradient on its reference's grid, raw and optionally flattened."""
-    cyp_stem, slides, calls, out, flattened, provenance = job
+    """One DAB slide: readout and gradient on its reference's grid."""
+    cyp_stem, slides, calls, out, provenance = job
     side = read_sidecar(slides, cyp_stem)
     cyp_info, cyp = open_slide(slides / side["file"])
     if side.get("registration"):
@@ -148,7 +147,7 @@ def measure(job: tuple) -> dict:
         necrotic, measured, calls_meta = calls_on_level(calls, he_shapes, index)
         necrosis = (necrotic, measured)
 
-    numbers, positive, position = readout(np.asarray(warped[index]), glass, outline, um_per_px, necrosis)
+    numbers, _, position = readout(np.asarray(warped[index]), glass, outline, um_per_px, necrosis)
     row = {
         "he": reference,
         "dose_mg_per_kg": side.get("dose_mg_per_kg"),
@@ -160,23 +159,6 @@ def measure(job: tuple) -> dict:
         "necrosis_cutoff": calls_meta["cutoff"] if calls_meta is not None else None,
         **numbers,
     }
-
-    if flattened:
-        path = slides / FLATTEN_DIR / f"{cyp_stem}_flatten.npz"
-        # flattened in the slide's own frame, then warped, as the viewer draws it
-        evened = flatten.flatten_levels(cyp, flatten.load(path), cyp_info.pixel_size_um)
-        if registration is not None:
-            evened = nonrigid_levels(evened, he_shapes, registration, field, he_info.pixel_size_um)
-        flat_numbers, flat_positive, flat_position = readout(
-            np.asarray(evened[index]), glass, outline, um_per_px, necrosis)
-        both = (positive != 2) & (flat_positive != 2)
-        row["flattened"] = {
-            "fields": path.name,
-            "fields_sha256": sha256(path),
-            "changed_call_pct": percent(positive != flat_positive, both),
-            "changed_step_pct": percent(gradient_steps(position) != gradient_steps(flat_position), both),
-            **flat_numbers,
-        }
 
     row["map"] = f"{cyp_stem}_readout.npz"
     meta = {
@@ -194,10 +176,8 @@ def measure(job: tuple) -> dict:
     }
     np.savez_compressed(out / row["map"], position=position, um_per_px=um_per_px,
                         reference=reference, meta=json.dumps(meta))
-    flat_row = row.get("flattened")
     print(f"{cyp_stem}: {row['positive_pct']}% positive, surviving {row.get('positive_surviving_pct')}%, "
-          f"necrotic {row.get('necrotic_pct')}%"
-          + (f", flattened {flat_row['positive_pct']}%" if flat_row else ""), flush=True)
+          f"necrotic {row.get('necrotic_pct')}%", flush=True)
     return {"stem": cyp_stem, "row": row, "um_per_px": um_per_px,
             "raw": np.asarray(warped[min(index + 2, len(warped) - 1)]),
             "steps": gradient_steps(position[::SHEET_STRIDE, ::SHEET_STRIDE])}
@@ -261,8 +241,6 @@ def main() -> None:
     parser.add_argument("--blocks", nargs="*", help="only stems containing one of these")
     parser.add_argument("--workers", type=int, default=10)
     parser.add_argument("--sheet", type=Path, help="contact sheet PNG")
-    parser.add_argument("--flattened", action="store_true",
-                        help=f"also measure on flattened pixels, fields from <slides>/{FLATTEN_DIR}/")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
@@ -289,7 +267,7 @@ def main() -> None:
             if stem in named:
                 # a block's reference stain, read on its own grid without the necrosis split
                 references.append(stem)
-                jobs.append((stem, args.slides, None, args.out, args.flattened, {"code": code, "settings": settings}))
+                jobs.append((stem, args.slides, None, args.out, {"code": code, "settings": settings}))
             else:
                 problems.append(f"{stem}: not registered")
             continue
@@ -300,16 +278,11 @@ def main() -> None:
             problems.append(f"{stem}: registered to {reference}, a slide of another block")
             continue
         # calls hold H&E slides only: None for another reference, measured without the split
-        jobs.append((stem, args.slides, calls.get(reference), args.out, args.flattened,
-                     {"code": code, "settings": settings}))
+        jobs.append((stem, args.slides, calls.get(reference), args.out, {"code": code, "settings": settings}))
     if problems:
         raise SystemExit("cannot measure:\n  " + "\n  ".join(problems))
     if references:
         print(f"references, read on their own grid: {', '.join(references)}")
-    if args.flattened:
-        missing = [job[0] for job in jobs if not (args.slides / FLATTEN_DIR / f"{job[0]}_flatten.npz").exists()]
-        if missing:
-            raise SystemExit(f"no flattening fields in {args.slides / FLATTEN_DIR} for {', '.join(missing)}")
 
     with Pool(min(args.workers, len(jobs))) as pool:
         results = pool.map(measure, jobs)
@@ -322,7 +295,6 @@ def main() -> None:
         "necrosis": {"maps": str(args.necrosis), "written": necrosis_run["written"], "code": necrosis_run["code"],
                      "split": "necrotic where most of the map's measured pixels in a working pixel are necrotic"}
         if necrosis_run is not None else None,
-        "flattened": str(args.slides / FLATTEN_DIR) if args.flattened else None,
         "method": "relative DAB readout and its gradient on the reference's grid (the H&E, else the block's "
                   "--reference stain), rigid plus non-rigid registration; on a liver-only crop the outline keeps "
                   "the crop's liver (tissue.crop_liver)",

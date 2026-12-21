@@ -1,5 +1,4 @@
-"""Per-patch necrosis map over a whole slide, from overlapping tiles embedded and scored on the fly; with stage heads
-also the pre-necrosis map from the same pass.
+"""Per-patch necrosis map over a whole slide, from overlapping tiles embedded and scored on the fly.
 
     uv run python predict_slide_patches.py --heads <train_patch_head.py output> \
         [--embeddings <its training cache>] --tiles <export_field_tiles.py --slide output> \
@@ -9,10 +8,10 @@ also the pre-necrosis map from the same pass.
 
 Heads whose record lists no caches (one training cache, as the heads of necrosis_map_2026-11-22) need --embeddings: a slide
 in that cache's tile manifest is a training slide, and the heads must have been fitted on raw tiles. Heads whose
-record lists their caches (train_patch_head.py with several caches or --stages) need no --embeddings (one given must
+record lists their caches (train_patch_head.py with several caches) need no --embeddings (one given must
 be one of the caches): a slide in any cache's tile manifest is a training slide of the animal named there, and its
 head is checked in every cache listing the slide. A slide in no cache whose own tiles name a training animal at the
-dose heads.npz records for it (stage heads: another lobe of a training animal) is scored and checked as that animal's,
+dose heads.npz records for it (another lobe of a training animal) is scored and checked as that animal's,
 in the caches holding the animal. For any other slide each head is checked in the first cache holding its animal.
 
 A model folder (model.json beside heads.npz, built by make_model_folder.py) needs no training cache: the tile
@@ -34,11 +33,6 @@ covering it. A training slide is scored by the head fitted without its animal, a
 outside training (another animal or species) by the mean of every head's score, against the mean of their cutoffs.
 The descriptions (about 90 GB a slide) are discarded after scoring. Each head used must first reproduce its stored
 training scores bit for bit. Tiles must match the training tiles in pixel size and edge in um within TILE_TOLERANCE.
-
-Stage heads (heads.npz with stages, from train_patch_head.py --stages): stage N (necrosis) from the one-stage keys,
-stage P (pre-necrosis) from the stage_* keys at index 1, both from the same descriptions and averaged the same way;
-the map file holds "mean" (N) and "mean_pre" (P), and its meta the stages, their labels and the cutoff used per
-stage. Applying P only where N calls no necrosis is scripts/necrosis_slides.py's step.
 
 The same pass keeps the encoder's attention: in its last block, the summary token's (CLS) attention to each patch,
 averaged over the heads and multiplied by the number of patches (1 = an even spread over the tile). A hook recomputes
@@ -81,8 +75,7 @@ TILE_TOLERANCE = 0.05  # relative; rat level 1 is 0.4546 um/px, the mouse traini
 QUEUE = 2  # batches copied off the GPU and waiting for the scoring thread
 ATTENTION_SUFFIX = "_attention.npz"
 ATTENTION_LOG2 = (-4.0, 4.0)  # log2 attention spanned by the uint8 codes 1 to 255; code 0: no tile covers the block
-HEAD_KEYS = ("mean", "scale", "coef", "intercept", "cutoff")  # per animal; stage_<key> holds them per stage
-STAGE_LETTERS = ("N", "P")  # the stages this script maps, in heads.npz stages order
+HEAD_KEYS = ("mean", "scale", "coef", "intercept", "cutoff")  # per animal
 
 
 def sha256(path: Path) -> str:
@@ -91,12 +84,12 @@ def sha256(path: Path) -> str:
 
 
 def score(patches: np.ndarray, part: np.ndarray, view: dict, k: int) -> np.ndarray:
-    """One stage's scores per patch for the tiles in part, by head k, in train_patch_head.py's arithmetic."""
+    """Scores per patch for the tiles in part, by head k, in train_patch_head.py's arithmetic."""
     return patch_score(patches[part], view["mean"][k], view["scale"][k], view["coef"][k], view["intercept"][k])
 
 
 def mean_score(patches: np.ndarray, view: dict, chosen: list[int]) -> np.ndarray:
-    """Mean score per patch over the chosen heads of one stage, each folded into one weight column and offset."""
+    """Mean score per patch over the chosen heads, each folded into one weight column and offset."""
     coef, scale, mean = view["coef"][chosen], view["scale"][chosen], view["mean"][chosen]
     weight = (coef / scale).T.astype(np.float32)  # (dim, heads)
     offset = (view["intercept"][chosen] - (mean / scale * coef).sum(axis=1)).astype(np.float32)
@@ -105,7 +98,7 @@ def mean_score(patches: np.ndarray, view: dict, chosen: list[int]) -> np.ndarray
 
 
 def slide_scores(patches: np.ndarray, view: dict, chosen: list[int]) -> np.ndarray:
-    """One stage's scores per patch: by one head in the training arithmetic, or the mean over several."""
+    """Scores per patch: by one head in the training arithmetic, or the mean over several."""
     if len(chosen) == 1:
         return score(patches, np.arange(len(patches)), view, chosen[0])
     return mean_score(patches, view, chosen)
@@ -124,27 +117,6 @@ def check_head(view: dict, k: int, animal: str, train_patches: np.ndarray,
     return {"tiles": int(part.size), "patches_different": differ}
 
 
-def stage_views(heads: np.lib.npyio.NpzFile) -> tuple[list[str], list[str], list[dict]]:
-    """Stage letters, labels and per stage the heads by HEAD_KEYS: N from the one-stage keys, P from stage_*[1]."""
-    views = [{key: heads[key] for key in HEAD_KEYS}]
-    if "stages" not in heads.files:
-        return ["N"], [], views
-    letters = [str(s) for s in heads["stages"]]
-    if tuple(letters) != STAGE_LETTERS[:len(letters)]:
-        raise SystemExit(f"heads.npz stages {letters}; this script maps {', '.join(STAGE_LETTERS)} in that order")
-    if "stage_label" not in heads.files or len(heads["stage_label"]) != len(letters):
-        raise SystemExit(f"heads.npz stages {letters} need one stage_label each")
-    labels = [str(s) for s in heads["stage_label"]]
-    for s in range(len(letters)):
-        view = {key: heads[f"stage_{key}"][s] for key in HEAD_KEYS}
-        if s == 0:
-            if not all(np.array_equal(view[key], views[0][key]) for key in HEAD_KEYS):
-                raise SystemExit("heads.npz: stage N in the stage_* keys differs from the one-stage keys")
-            continue
-        views.append(view)
-    return letters, labels, views
-
-
 def load_heads(heads_dir: Path) -> tuple[np.lib.npyio.NpzFile, dict, list[str], dict]:
     """The heads, their record (or model.json), animal names, and pixel size and tile edge in um of their labels."""
     heads = np.load(heads_dir / "heads.npz")
@@ -159,8 +131,8 @@ def load_heads(heads_dir: Path) -> tuple[np.lib.npyio.NpzFile, dict, list[str], 
     return heads, results, heads["animals"].tolist(), {"um_per_px": um_per_px, "tile_um": size_px * um_per_px}
 
 
-def cache_records(results: dict, folder: bool, n_stages: int) -> list[dict] | None:
-    """Per listed training cache: slides, animals, colour, (record) descriptions and score files; None if unlisted."""
+def cache_records(results: dict, folder: bool) -> list[dict] | None:
+    """Per listed training cache: slides, animals, colour, (record) descriptions and score file; None if unlisted."""
     if "caches" not in results:
         return None
     dtype = str(PATCH_DTYPE).removeprefix("torch.")
@@ -182,9 +154,6 @@ def cache_records(results: dict, folder: bool, n_stages: int) -> list[dict] | No
         for row in json.loads(manifest.read_text())["tiles"]:
             if slides.setdefault(row["slide"], row["animal"]) != row["animal"]:
                 raise SystemExit(f"{manifest} names two animals for {row['slide']}")
-        scores = c["scores"] if isinstance(c["scores"], list) else [c["scores"]]
-        if len(scores) != n_stages:
-            raise SystemExit(f"cache {k} lists {len(scores)} score files for {n_stages} stages")
         matched, reference = bool(meta.get("stain_matched")), meta.get("stain_reference")
         found = sha256(Path(reference)) if reference and Path(reference).exists() else None
         recorded = c.get("stain_reference_sha256") or found
@@ -195,7 +164,7 @@ def cache_records(results: dict, folder: bool, n_stages: int) -> list[dict] | No
             raise SystemExit(f"cache {k}: {reference} differs from the sha256 its record holds")
         records.append({"study": c["study"], "slides": slides, "animals": set(c.get("animals") or meta["animals"]),
                         "matched": matched, "reference_sha256": recorded if matched else None,
-                        "embeddings": embeddings, "scores": scores})
+                        "embeddings": embeddings, "scores": c["scores"]})
     return records
 
 
@@ -244,9 +213,9 @@ def tile_reference(caches: list[dict], found: list[int], slide: str, given: Path
     return reference
 
 
-def check_caches(caches: list[dict], views: list[dict], letters: list[str], names: list[str], chosen: list[int],
-                 found: list[int], heads_dir: Path) -> dict:
-    """check_head per chosen head and stage: in each cache found for the slide, else the first holding the animal."""
+def check_caches(caches: list[dict], view: dict, names: list[str], chosen: list[int], found: list[int],
+                 heads_dir: Path) -> dict:
+    """check_head per chosen head: in each cache found for the slide, else the first holding the animal."""
     check: dict[str, dict] = {}
     opened: dict[int, tuple[np.ndarray, np.ndarray]] = {}
     for k in chosen:
@@ -260,13 +229,11 @@ def check_caches(caches: list[dict], views: list[dict], letters: list[str], name
                 opened[j] = (np.load(embeddings / "patches.npy", mmap_mode="r"),
                              np.array((embeddings / "animals.txt").read_text().split()))
             patches, animals = opened[j]
-            entry = check.setdefault(animal, {}).setdefault(f"cache {j}", {})
-            for s, (letter, view) in enumerate(zip(letters, views, strict=True)):
-                stored = np.load(heads_dir / caches[j]["scores"][s], mmap_mode="r")
-                try:
-                    entry[letter] = check_head(view, k, animal, patches, animals, stored)
-                except SystemExit as stop:
-                    raise SystemExit(f"cache {j}, stage {letter}: {stop}") from None
+            stored = np.load(heads_dir / caches[j]["scores"], mmap_mode="r")
+            try:
+                check.setdefault(animal, {})[f"cache {j}"] = check_head(view, k, animal, patches, animals, stored)
+            except SystemExit as stop:
+                raise SystemExit(f"cache {j}: {stop}") from None
     return check
 
 
@@ -333,7 +300,7 @@ def attention_codes(mean: np.ndarray, factor: int) -> np.ndarray:
 
 
 def main() -> None:
-    """Check the slide's heads, embed and score every tile per stage, average onto the slide, and write the maps."""
+    """Check the slide's heads, embed and score every tile, average onto the slide, and write the maps."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--heads", type=Path, required=True,
                         help="train_patch_head.py output, or a model folder (model.json beside heads.npz)")
@@ -350,9 +317,8 @@ def main() -> None:
 
     heads, results, names, trained = load_heads(args.heads)
     folder = (args.heads / "model.json").exists()
-    letters, labels, views = stage_views(heads)
-    staged = "stages" in heads.files
-    caches = cache_records(results, folder, len(views))
+    view = {key: heads[key] for key in HEAD_KEYS}
+    caches = cache_records(results, folder)
     folder_reference = args.heads / "stain_reference.json" if folder else None
     if folder_reference is not None and not folder_reference.exists():
         folder_reference = None
@@ -365,15 +331,10 @@ def main() -> None:
                 c["embeddings"].resolve() for c in caches}:
             raise SystemExit(f"--embeddings {args.embeddings} is none of the caches the heads were fitted on")
     elif folder:
-        if staged:
-            raise SystemExit(f"{args.heads}: stage heads in a model folder whose model.json lists no caches; "
-                             "rebuild it with make_model_folder.py")
         train_meta = {"input_px": results["input_px"], "stain_matched": results["stain_matched_training"],
                       "patches": {"dtype": results["patch_dtype"]}}
         if args.stain_reference is None and folder_reference is not None:
             args.stain_reference = folder_reference
-    elif staged:
-        raise SystemExit(f"{args.heads}: stage heads whose record lists no caches cannot be checked per stage")
     elif args.embeddings is None:
         raise SystemExit(f"{args.heads} is no model folder (no model.json) and its record lists no caches, so "
                          "--embeddings is needed")
@@ -404,8 +365,7 @@ def main() -> None:
         animal, found, how = find_training(caches, slide, names, rows,
                                            heads["dose_mg"] if "dose_mg" in heads.files else None)
     chosen = [names.index(animal)] if animal is not None else list(range(len(names)))
-    cutoffs = [float(np.mean(view["cutoff"][chosen])) for view in views]
-    cutoff = cutoffs[0]
+    cutoff = float(np.mean(view["cutoff"][chosen]))
     reference = args.stain_reference if caches is None else tile_reference(
         caches, found, slide, args.stain_reference, folder_reference)
     heads_sha256 = sha256(args.heads / "heads.npz")
@@ -417,9 +377,9 @@ def main() -> None:
         train_patches = np.load(args.embeddings / "patches.npy", mmap_mode="r")
         train_animals = np.array((args.embeddings / "animals.txt").read_text().split())
         stored = np.load(args.heads / "patch_scores.npy", mmap_mode="r")
-        check = {names[k]: check_head(views[0], k, names[k], train_patches, train_animals, stored) for k in chosen}
+        check = {names[k]: check_head(view, k, names[k], train_patches, train_animals, stored) for k in chosen}
     else:
-        check = check_caches(caches, views, letters, names, chosen, found, args.heads)
+        check = check_caches(caches, view, names, chosen, found, args.heads)
     head = (f"heads.npz index {chosen[0]}, fitted without {animal}" if animal is not None else
             f"mean score of all {len(chosen)} heads in heads.npz, the slide being outside training; "
             "cutoff the mean of theirs")
@@ -428,8 +388,6 @@ def main() -> None:
     elif how == "animal":
         head += (f"; the slide is in no cache, its tiles name {animal} at the dose heads.npz records, whose tiles are "
                  f"in cache {', '.join(str(k) for k in found)}")
-    if staged and len(letters) > 1:
-        head += f"; the same for every stage ({', '.join(letters)}), each with its own cutoffs"
     stain = None
     if reference:
         target, per_slide = read_reference(reference)
@@ -455,7 +413,7 @@ def main() -> None:
                         prefetch_factor=4 if args.workers else None)
 
     top, left, shape, size = map_frame(rows)
-    totals = [np.zeros(shape, np.float64) for _ in views]  # per stage
+    total = np.zeros(shape, np.float64)
     count = np.zeros(shape, np.uint16)
     attention_total = np.zeros(shape, np.float64)
     expand = pixel_patch(size, grid[0])
@@ -465,23 +423,18 @@ def main() -> None:
         lambda module, inputs, _output: kept.__setitem__("attention", summary_attention(module, inputs[0], prefix)))
 
     def add_batch(ready: torch.cuda.Event, patches: torch.Tensor, attention: torch.Tensor, index: torch.Tensor) -> None:
-        """Score one batch per stage once its copy has arrived and add its tiles onto the maps, in manifest order."""
+        """Score one batch once its copy has arrived and add its tiles onto the maps, in manifest order."""
         ready.synchronize()
-        described = patches.numpy()
-        # stages scored side by side in threads; numpy releases the GIL in the arithmetic
-        scored = ([slide_scores(described, views[0], chosen)] if len(views) == 1 else
-                  list(stagers.map(lambda view: slide_scores(described, view, chosen), views)))
+        scored = slide_scores(patches.numpy(), view, chosen)
         for j, (i, tile_attention) in enumerate(zip(index.tolist(), attention.numpy(), strict=True)):
             y, x = rows[i]["y"] - top, rows[i]["x"] - left
-            for total, tile_scores in zip(totals, scored, strict=True):
-                total[y:y + size, x:x + size] += tile_scores[j][spread]
+            total[y:y + size, x:x + size] += scored[j][spread]
             attention_total[y:y + size, x:x + size] += tile_attention[spread]
             count[y:y + size, x:x + size] += 1
 
     start, done, pending = time.time(), 0, deque()
-    # one scoring thread adds the batches onto the maps in loader order, one thread per stage scores them
-    with (torch.inference_mode(), ThreadPoolExecutor(max_workers=1) as scorer,
-          ThreadPoolExecutor(max_workers=len(views)) as stagers):
+    # one scoring thread adds the batches onto the maps in loader order
+    with torch.inference_mode(), ThreadPoolExecutor(max_workers=1) as scorer:
         for batch, index in loader:
             tokens = encoder.forward_features(batch.to(args.device, dtype=DTYPE, non_blocking=True))
             # rounded to half precision as embed_tiles.py --patches stores the training descriptions, widened to
@@ -502,8 +455,7 @@ def main() -> None:
     hook.remove()
 
     seen = count > 0
-    means = [mean_map(total, count) for total in totals]
-    mean = means[0]
+    mean = mean_map(total, count)
     meta = {
         "written": datetime.now(UTC).isoformat(timespec="seconds"),
         "code": code_version(Path(__file__).name),
@@ -534,14 +486,6 @@ def main() -> None:
     arrays = {"mean": mean, "count": count.astype(np.uint8)}
     if caches is not None:
         meta["inputs"]["caches"] = [str(c["embeddings"]) if c["embeddings"] else c["study"] for c in caches]
-    if staged:
-        meta.update(stages=letters, stage_label=labels, stage_cutoff=cutoffs)
-        if len(views) > 1:
-            arrays["mean_pre"] = means[1]
-            meta["map"] = ("per level pixel and stage, the mean patch score of every tile covering it (mean: stage N, "
-                           "mean_pre: stage P); NaN where none does")
-            meta["called_share_of_covered_pre"] = round(float(
-                ((mean[seen] < cutoff) & (means[1][seen] >= cutoffs[1])).mean()), 4)  # P where N calls nothing
     args.out.mkdir(parents=True, exist_ok=True)
     np.savez_compressed(out, **arrays, meta=json.dumps(meta))
 
@@ -563,9 +507,7 @@ def main() -> None:
     np.savez_compressed(attention_out, code=codes, um_per_px=np.float64(um * factor),
                         offset_um=np.array([um * (top + (factor - 1) / 2), um * (left + (factor - 1) / 2)]),
                         log2_range=np.array(ATTENTION_LOG2), reference=slide, meta=json.dumps(attention_meta))
-    pre = (f", pre-necrosis {meta['called_share_of_covered_pre']:.1%} where necrosis is not called"
-           if "mean_pre" in arrays else "")
-    print(f"=== {slide}: {meta['called_share_of_covered']:.1%} of covered pixels called{pre}, "
+    print(f"=== {slide}: {meta['called_share_of_covered']:.1%} of covered pixels called, "
           f"{meta['seconds']:.0f} s, written to {out}; attention to {attention_out.name} ===")
 
 

@@ -1,15 +1,14 @@
 """Rat readouts of one block on its H&E grid, summed in bands around the necrosis map's edge: red cells, HMGB1, CYP1A2.
 
     cd ~/Projects/slideviz && uv run --no-sync python scripts/rat_readouts/rat_readout.py --slides <reg>/slides \
-        --necrosis <rat necrosis run> --liver <rat_liver_check>/liver --he <H&E stem> --out <out> \
+        --necrosis <rat necrosis run> --he <H&E stem> --out <out> \
         [--cyp1a2 <dab_readout.py output>] --workers 12
 
 - Red cells: rat_rules.red_cells on the H&E matched onto the mouse colours (the necrosis map's statistics).
 - HMGB1: every HMGB1 slide registered to the H&E; rat_rules.nuclei_layers in the HMGB1's own frame, counted per pixel of
   its level nearest GRID_UM and carried onto the H&E grid by the stored registration (rigid plus non-rigid).
 - CYP1A2: the stored positions of scripts/dab_readout.py (relative DAB readout, positive at half the local range).
-Region: the necrosis map's measured tissue (liver-only crops: the gut is already out; otherwise inside the
-rat liver mask); for a stain also its own tissue.
+Region: the necrosis map's measured tissue; for a stain also its own tissue.
 Writes <he>_grid.npz (layers on the H&E grid), <he>_bands.tsv (sums per distance band to the map's edge),
 <he>_cells.tsv (100 um cells against the slide's far tissue) and <he>_summary.json.
 """
@@ -170,7 +169,6 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--slides", type=Path, required=True)
     parser.add_argument("--necrosis", type=Path, required=True, help="run folder with calls/ and maps/")
-    parser.add_argument("--liver", type=Path, default=None, help="liver masks; none on liver-only crops")
     parser.add_argument("--he", required=True)
     parser.add_argument("--cyp1a2", type=Path, help="dab_readout.py output folder with <stem>_readout.npz")
     parser.add_argument("--out", type=Path, required=True)
@@ -186,9 +184,7 @@ def main() -> None:
     fine, grid, factor, um_f, um_g = common.levels_of(shapes, he_info.pixel_size_um)
     calls = args.necrosis / "calls" / f"{args.he}_necrosis.npz"
     necrotic, measured = common.necrosis_on_grid(calls, shapes, grid)
-    liver_path = args.liver / f"{args.he}_liver.npz" if args.liver else None
-    liver = common.liver_on_grid(liver_path, shapes, grid)
-    region = measured & (liver if liver is not None else True)
+    region = measured
     distance = common.signed_distance(necrotic, um_g)
 
     stains = {}
@@ -304,7 +300,7 @@ def main() -> None:
     record = {
         "he": args.he, "started": started, "written": datetime.now(UTC).isoformat(timespec="seconds"),
         "slides": str(args.slides), "necrosis_calls": str(calls), "necrosis_calls_sha256": sha256(calls),
-        "necrosis_map_stain_stats": map_name, "liver_mask": str(liver_path) if liver is not None else None,
+        "necrosis_map_stain_stats": map_name,
         "grid_um_per_px": round(um_g, 4), "fine_um_per_px": round(um_f, 4),
         "sidecars_sha256": {s: sha256(args.slides / f"{s}.json") for s in [args.he, *stains]},
         "rules": {k: getattr(rat_rules, k) for k in dir(rat_rules) if k.isupper()},

@@ -15,7 +15,7 @@ from scipy.ndimage import distance_transform_edt, map_coordinates
 
 from slideviz.analysis.prediction import calls_on_level
 from slideviz.analysis.tiling import pick_level_um
-from slideviz.analysis.tissue import on_level, pyramid_factor
+from slideviz.analysis.tissue import pyramid_factor
 from slideviz.analysis.warp import Field
 
 FINE_UM = 0.45
@@ -94,17 +94,6 @@ def necrosis_on_grid(calls: Path, he_shapes: list[tuple[int, int]], grid: int) -
     """Necrotic and measured masks of a necrosis map on H&E level `grid`."""
     necrotic, measured, _ = calls_on_level(calls, he_shapes, grid)
     return necrotic, measured
-
-
-def liver_on_grid(path: Path | None, he_shapes: list[tuple[int, int]], grid: int) -> np.ndarray | None:
-    """The rat probe's liver mask (rat_liver_check_2026-11-30) on H&E level `grid`, None without a mask."""
-    if path is None or not path.exists():
-        return None
-    with np.load(path) as stored:
-        liver = stored["liver"].astype(bool)
-    if he_shapes.index(liver.shape) < grid:
-        raise ValueError(f"{path.name}: liver mask finer than the grid")
-    return on_level(liver, pyramid_factor(he_shapes[grid][1], liver.shape[1]), 0, 0, he_shapes[grid])
 
 
 def signed_distance(necrotic: np.ndarray, um: float) -> np.ndarray:
