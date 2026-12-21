@@ -44,7 +44,7 @@ from train_necrosis import CLASS_WEIGHT, CUTOFFS, MAX_ITER, area_error, code_ver
 PER_TILE = 16
 SEED = 0
 TISSUE = 0.5  # patch_labels.py's HALF: a patch at least half tissue
-THREADS = 4  # per worker, so 40 workers stay inside gpu1's 256 cores
+THREADS = 4  # per worker
 CHUNK = 256  # tiles read from patches.npy at once, about 150 MB
 COPIES = 3  # times a mined patch appears in the sample
 PIXEL_TOLERANCE = 0.05  # relative, predict_slide_patches.py's TILE_TOLERANCE

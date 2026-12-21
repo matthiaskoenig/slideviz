@@ -6,7 +6,7 @@
     HF_HUB_CACHE=<model>/hf HF_HUB_OFFLINE=1 uv run python predict_slide_patches.py --heads <model folder> \
         --tiles <...> --out <dir> --device cuda:0
 
-Heads whose record lists no caches (one training cache, as the heads of necrosis_map_2026-11-22) need --embeddings: a slide
+Heads whose record lists no caches (one training cache) need --embeddings: a slide
 in that cache's tile manifest is a training slide, and the heads must have been fitted on raw tiles. Heads whose
 record lists their caches (train_patch_head.py with several caches) need no --embeddings (one given must
 be one of the caches): a slide in any cache's tile manifest is a training slide of the animal named there, and its

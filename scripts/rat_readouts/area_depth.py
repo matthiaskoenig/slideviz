@@ -1,6 +1,5 @@
 """Depth of the necrotic areas of a necrosis run: distance from an area's edge to its deepest point, per slide.
 
-    cd ~/Projects/slideviz
     uv run --no-sync python scripts/rat_readouts/area_depth.py --calls <necrosis run>/calls --out <file.tsv>
 """
 

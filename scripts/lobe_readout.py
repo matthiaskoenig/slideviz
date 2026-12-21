@@ -1,7 +1,6 @@
-"""Final pre-necrosis call and pre-necrotic share of every Jena H&E lobe beside its necrotic share, from the
-pre-necrosis calls and the necrosis calls, run on gpu1 in the slideviz env.
+"""Final pre-necrosis call and pre-necrotic share of every H&E lobe beside its necrotic share.
 
-    cd ~/Projects/slideviz && uv run --no-sync python <this file> \
+    uv run --no-sync python scripts/lobe_readout.py \
         --pre <pre-necrosis calls> --necrosis <necrosis calls> --slides <run>/view --liver <liver masks> \
         --out <dir> --workers 8
 
@@ -9,8 +8,7 @@ Both call folders are scripts/necrosis_slides.py output on the same tiles' grid 
 1 called, 0 not, 255 not measured). The final call: the head's call outside the necrosis map (a pixel called by both
 is necrotic), without glass (total stain optical density against the slide's glass colour below dab.GLASS_OD after a
 Gaussian of GLASS_SIGMA_UM, the lumen rule's measure at the map's level), opened with a disk of OPEN_UM, pieces of at
-least MIN_UM2. On the 8 checked fields the glass cut takes 0.5 % and the shape rule 0.1 % of the hand pre-necrosis
-(glass_fields.py). Shares are of the measured tissue of the necrosis calls (covered by a tile, inside the outline,
+least MIN_UM2. Shares are of the measured tissue of the necrosis calls (covered by a tile, inside the outline,
 outside lumina), the denominator of the necrotic share. With --liver (the checked liver masks, one
 <animal>_<lobe>.npz per lobe on the label grid) both shares are of the measured liver only: gut, fat, muscle and other
 pieces off the liver mask leave the call (255 in the call file) and the denominator; the all-tissue shares stay as
@@ -109,7 +107,8 @@ def one_lobe(job: tuple) -> dict:
     slide = pre_meta["slide"]
     liver, liver_file = liver_on_grid(liver_dir, slide, pre_meta, pre.shape) if liver_dir else (measured, "")
     on_liver = measured & liver
-    record = {"slide": slide, "level": pre_meta["level"], "um_per_px": um, "origin_level_rc": pre_meta["origin_level_rc"],
+    record = {"slide": slide, "level": pre_meta["level"], "um_per_px": um,
+              "origin_level_rc": pre_meta["origin_level_rc"],
               "head_cutoff": pre_meta["cutoff"], "necrosis_file": str(necrosis / pre_path.name),
               "pre_file": str(pre_path), "glass_od": GLASS_OD, "glass_sigma_um": GLASS_SIGMA_UM,
               "open_um": OPEN_UM, "min_um2": MIN_UM2, "liver_file": liver_file,
@@ -121,12 +120,14 @@ def one_lobe(job: tuple) -> dict:
     pct = (lambda a: round(100 * int(a.sum()) / n, 2))
     pct_liver = (lambda a: round(100 * int((a & on_liver).sum()) / n_liver, 2))
     row = {"lobe": slide.removeprefix("mouse_apap_").removesuffix("_he"), "tissue_mm2": nec_meta["tissue_mm2"],
-           "liver_pct_of_tissue": pct(on_liver), "necrotic_pct": pct_liver(called_nec), "prenecrotic_pct": pct_liver(final),
+           "liver_pct_of_tissue": pct(on_liver), "necrotic_pct": pct_liver(called_nec),
+           "prenecrotic_pct": pct_liver(final),
            "necrotic_pct_all": pct(called_nec), "prenecrotic_pct_all": pct(final),
            "pre_off_liver_pct": round(100 * int((final & ~on_liver).sum()) / max(int(final.sum()), 1), 1),
            "head_outside_necrosis_pct": pct(head),
            "head_on_necrosis_pct": pct(measured & (pre == 1) & called_nec), "glass_cut_pct": pct(head & ~no_glass),
-           "shape_cut_pct": pct(no_glass & ~final), "measured_differ_px": int((measured != (pre != NOT_MEASURED)).sum()),
+           "shape_cut_pct": pct(no_glass & ~final),
+           "measured_differ_px": int((measured != (pre != NOT_MEASURED)).sum()),
            "head_cutoff": round(pre_meta["cutoff"], 3)}
     print("  ".join(f"{k} {v}" for k, v in row.items()), flush=True)
     return row

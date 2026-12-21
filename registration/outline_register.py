@@ -11,7 +11,7 @@ the largest moving piece that a reference piece fits at the check's Dice, uprigh
 mirrored, sets the starting pose; where no piece fits, the whole-outline pose stays. The
 refine runs on the whole slide as for every pair, and every pair is written with its grade
 (slideviz.analysis.outline.grade) from the final in-place outline Dice. Lobes of different
-rats fit each other at piece Dice up to 0.95 as well, so an anchored pair's identity rests
+rats can fit each other at a high piece Dice as well, so an anchored pair's identity rests
 on serial_block from the sorting alone.
 
 With --angle (one moving slide only) the pose starts at that matrix angle instead of the

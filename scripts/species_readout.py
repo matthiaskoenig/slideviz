@@ -1,6 +1,6 @@
 """DAB readout of the species set on its H&E grid: stained share per slide, GS zones, lobules and stain profiles.
 
-    cd ~/Projects/slideviz && export PYTHONPATH=scripts
+    export PYTHONPATH=scripts
     uv run --no-sync python scripts/species_readout.py measure --slides <registration run>/slides --out <run>
     uv run --no-sync python scripts/species_readout.py profiles --out <run>
     uv run --no-sync python scripts/species_readout.py tables --out <run> [--keep <tsv>] [--min-grade Fair]

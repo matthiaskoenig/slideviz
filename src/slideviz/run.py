@@ -26,7 +26,7 @@ Writes into <out> only. A rerun into the same <out> skips the work already done.
 6. View: view/, every slide with its newest sidecar, the non-rigid fields and the maps (with the attention) as
    predictions/, for slideviz-view --data <out>/view; each sidecar lists its maps under layers (id, sha256, writer,
    code, settings, inputs). Its links are relative, so a computer that mounts the disk holding the run folder and the
-   slides (sshfs gpu1:/data) opens it as well.
+   slides opens it as well.
 After every step, report.html in <out> (slideviz.report): the state of each step with tables and pictures; a report
 that cannot be written is logged and the run goes on.
 """

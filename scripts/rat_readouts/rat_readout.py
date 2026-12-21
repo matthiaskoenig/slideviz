@@ -1,6 +1,6 @@
 """Rat readouts of one block on its H&E grid, summed in bands around the necrosis map's edge: red cells, HMGB1, CYP1A2.
 
-    cd ~/Projects/slideviz && uv run --no-sync python scripts/rat_readouts/rat_readout.py --slides <reg>/slides \
+    uv run --no-sync python scripts/rat_readouts/rat_readout.py --slides <reg>/slides \
         --necrosis <rat necrosis run> --he <H&E stem> --out <out> \
         [--cyp1a2 <dab_readout.py output>] --workers 12
 

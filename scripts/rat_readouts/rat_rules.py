@@ -1,8 +1,8 @@
 """Pixel rules of the rat readouts: HMGB1-positive and negative nuclei on an IHC crop, red blood cells on an H&E crop.
 
 Both work on one RGB array of about 0.45 um/px against the slide's glass colour (slideviz.analysis.dab.stain_od,
-Ruifrok vectors); sizes are in um, so the rules hold at any level near that. Cut-offs picked by eye on the probe
-windows of mdo18 (run136) and mdo23 (probe/zoom_*.png, probe/pick_*.png).
+Ruifrok vectors); sizes are in um, so the rules hold at any level near that. Cut-offs picked by eye on probe
+windows of two blocks.
 """
 
 from __future__ import annotations

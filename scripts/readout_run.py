@@ -1,6 +1,5 @@
 """DAB readout and results table of a slide set on an existing registration run and necrosis run.
 
-    cd ~/Projects/slideviz
     uv run --no-sync python scripts/readout_run.py --slides <sidecar folder> --registration <registration run> \
         --necrosis <necrosis run> --out <run> [--results-only]
 """

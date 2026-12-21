@@ -1,6 +1,6 @@
 """Tables and figures of the rat readouts: one row per slide and per block, band profiles and cell maps per block.
 
-    cd ~/Projects/slideviz && uv run --no-sync --with matplotlib python scripts/rat_readouts/summarise.py \
+    uv run --no-sync --with matplotlib python scripts/rat_readouts/summarise.py \
         --readout <rat_readout out> --counting <out>/counting_runs.tsv --out <out>
 
 Reads <he>_summary.json, <he>_bands.tsv and <he>_grid.npz of rat_readout.py. Writes slides.tsv, blocks.tsv,

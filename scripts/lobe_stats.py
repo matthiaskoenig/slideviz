@@ -1,6 +1,5 @@
 """Lobe statistics of a control and an APAP group: lobe and animal tables, group tests, lobe effects, correlations.
 
-    cd ~/Projects/slideviz
     uv run --no-sync python scripts/lobe_stats.py --results <run>/results.tsv --liver <lobe_liver_shares.py out> \
         --out <dir> [--keep <tsv>] [--prenecrosis <lobe_readout.py readout.tsv>]
 """

@@ -1,6 +1,5 @@
 """Necrosis maps and calls of the H&E slides in a folder, by the model folder or by the heads fitted without the animal.
 
-    cd ~/Projects/slideviz
     uv run --no-sync python scripts/necrosis_run.py --slides <sidecar folder> --out <run> [--model <model folder>]
     uv run --no-sync python scripts/necrosis_run.py --slides <sidecar folder> --out <run> --heads <heads folder> \
         --embeddings <embeddings folder> [--lumen <lumen maps folder>]

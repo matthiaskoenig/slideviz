@@ -1,6 +1,5 @@
 """Liver-only positive shares and liver-only necrotic shares per H&E lobe of a run, from the checked lobe labels.
 
-    cd ~/Projects/slideviz
     uv run --no-sync python scripts/lobe_liver_shares.py --run <run> --labels <labels> --out <dir>
 """
 

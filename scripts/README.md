@@ -1,6 +1,6 @@
 # Scripts
 
-The pipeline steps a reported result depends on.
+The pipeline steps a reported result depends on; the last three rows prepare scenes for the simulator (voxstrata).
 
 | Script | |
 |---|---|
@@ -11,7 +11,7 @@ The pipeline steps a reported result depends on.
 | `mine_patches.py` | training patches a necrosis call marks on slides without necrosis, added to the training as not necrotic |
 | `field_patch_labels.py` | tiles and per-patch labels from labelled square fields |
 | `export_field_tiles.py` | overlapping tiles over a whole slide or a field |
-| `necrosis_lumen.py`, `necrosis_slides.py` | lumen masks, then the necrosis map's calls and areas |
+| `necrosis_lumen.py`, `necrosis_slides.py` | lumen masks (from `ml/predict_slide.py` predictions), then the necrosis map's calls and areas |
 | `necrosis_run.py` | necrosis maps and calls of every H&E in a folder, by the model folder or by the heads fitted without the animal |
 | `flatten_fields.py`, `dab_readout.py` | stain flattening fields, then the DAB readout of every IHC stain |
 | `readout_run.py` | the DAB readout and the results table of a slide set on an existing registration run and necrosis run |

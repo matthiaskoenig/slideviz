@@ -1,11 +1,11 @@
 """Which staining run counts per rat block and stain: one slide per (reference H&E, stain), by a fixed rule order.
 
-    cd ~/Projects/slideviz && uv run --no-sync python scripts/rat_readouts/counting_runs.py \
+    uv run --no-sync python scripts/rat_readouts/counting_runs.py \
         --slides <registration>/slides --out <out>/counting_runs.tsv
 
 Rule, first difference decides: (1) same cutting campaign as the reference H&E (year of the scan: 2025 = CHT/JHO,
 2026 = FCL/LEO; same-campaign sections lie nearer in the block); (2) the standard protocol, i.e. the stain's most
-frequent antibody dilution within its campaign (CYP1A2 run 143 used another dilution and secondary); (3) the higher
+frequent antibody dilution within its campaign; (3) the higher
 outline Dice of the current registration; (4) the lower run number. Every slide is still measured and shown.
 """
 

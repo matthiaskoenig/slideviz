@@ -159,9 +159,9 @@ class LayerKind(StrEnum):
 
     NECROSIS_MAP = "necrosis_map"  # scripts/necrosis_slides.py call maps, the necrosis map is call_E
     NECROSIS_SCORE = "necrosis_score"  # scripts/necrosis_slides.py edge-snapped score
-    PRENECROSIS_MAP = "prenecrosis_map"  # scripts/necrosis_slides.py pre-necrosis call call_P, where call_E is 0
-    PRENECROSIS_SCORE = "prenecrosis_score"  # scripts/necrosis_slides.py edge-snapped pre-necrosis score
-    PATCH_MAP = "patch_map"  # ml/predict_slide_patches.py mean patch score per stage, the call maps' input
+    PRENECROSIS_MAP = "prenecrosis_map"  # scripts/lobe_readout.py final pre-necrosis call, outside the necrosis map
+    PRENECROSIS_SCORE = "prenecrosis_score"  # edge-snapped pre-necrosis score
+    PATCH_MAP = "patch_map"  # ml/predict_slide_patches.py mean patch score, the call maps' input
     ATTENTION = "attention"  # ml/predict_slide_patches.py encoder attention, same pass as the patch map
     DAB_READOUT = "dab_readout"  # scripts/dab_readout.py gradient of a DAB slide (CYP2E1, CYP1A2, HMGB1, GS, ...)
     LOBULES = "lobules"  # scripts/zonation_layers.py landscape and lobule borders of a DAB slide
