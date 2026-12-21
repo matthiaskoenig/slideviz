@@ -7,6 +7,7 @@ The pipeline steps a reported result depends on.
 | `lobe_slides.py` | whole slides cut into one `.crop` slide per liver lobe, and sheets to name the lobes from |
 | `liver_slides.py` | one liver-only `.crop` slide per scan, read by every later step |
 | `export_polygons.py`, `export_tiles.py`, `patch_labels.py` | annotations to training tiles and patch labels |
+| `mine_patches.py` | training patches a necrosis call marks on slides without necrosis, added to the training as not necrotic |
 | `field_patch_labels.py`, `lobe_patch_labels.py` | tiles and per-patch labels from labelled square fields, or from checked whole-lobe labels |
 | `export_field_tiles.py` | overlapping tiles over a whole slide or a field |
 | `necrosis_lumen.py`, `necrosis_slides.py` | lumen masks, then the necrosis map's calls and areas |
