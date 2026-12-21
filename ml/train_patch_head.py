@@ -1,7 +1,8 @@
 """Train the per-patch head: the tile head's classifier, fitted on the encoder's patch descriptions of one or more caches.
 
     uv run python train_patch_head.py --cache mouse <embed_tiles.py --patches output> <labels folder> \
-        [mined=<mined.npz>] [copies=3] [per_tile=16] [--cache jena ...] --out <dir> --workers 40
+        [mined=<mined.npz>] [copies=3] [per_tile=16] [file=patch_classes.npy] [gate=<head_scores.py output>] \
+        [--cache jena ...] --out <dir> --workers 40
     uv run python train_patch_head.py --stages --cache mouse <embeddings> <labels> [truth=<labels folder>] \
         [mined=<mined.npz>] --cache jena <embeddings> <lobe labels> [truth=<labels folder>] \
         --cache jena <embeddings> <field labels> file=patch_classes.npy [necrosis=out] per_tile=64 \
@@ -21,7 +22,10 @@ mined patches (mined.npz: tile, patch, animal, all labelled 0) follow its random
 train every head not held out on their animal and stay out of the area errors. Labels written with `rest`
 (lobe_patch_labels.py: every tile holding a 1 kept, a share `rest` of the others) count each other tile 1 / rest times
 in the area errors and the metrics. Then every patch of every training tile is scored by the head fitted without its
-animal.
+animal. file= names the labels folder's file that holds the labels (values -1, 0, 1). gate= names another head's
+scores on the cache's tiles (head_scores.py): a patch that head calls is never called by this one, in the cutoff's area
+errors and in the metrics; the stored scores stay as fitted. heads.npz holds each animal's dose where the tile
+manifests give one.
 
 With --stages the same rows train two heads per held set: stage N, necrosis or not, and stage P, pre-necrosis or
 neither, which a map applies only where N calls no necrosis. Each cache trains the stages its labels answer
@@ -71,12 +75,12 @@ CHUNK = 256  # tiles read from patches.npy at once, about 150 MB
 COPIES = 3  # times a mined patch appears in the sample
 PIXEL_TOLERANCE = 0.05  # relative, predict_slide_patches.py's TILE_TOLERANCE
 STUDY = re.compile(r"[a-z0-9_]+")
-OPTIONS = ("mined", "copies", "per_tile")
+OPTIONS = ("mined", "copies", "per_tile", "file", "gate")
 
 STAGES = ("necrosis", "pre-necrosis")  # stage N, stage P
 STAGE_KEYS = ("N", "P")
 SCORE_STEMS = ("patch_scores", "patch_scores_pre")  # cache 0's score files per stage, _<k> added for cache k
-STAGE_OPTIONS = ("file", "truth", "necrosis")
+STAGE_OPTIONS = ("truth", "necrosis")
 STAGE_FILES = ("patch_labels.npy", "patch_classes.npy")
 GRID = (0.05, 0.975, 0.025)  # low, high, step of the stage cutoff grid
 # per stage the largest share of a clean animal's sampled whole-slide tissue a cutoff may call; None: no ceiling
@@ -103,9 +107,10 @@ def sha256(path: Path) -> str:
 
 def parse_cache(spec: list[str], per_tile: int, staged: bool = False) -> dict:
     """One --cache: its study, folders, mined file, copies, patches per tile, label file, truth and necrosis choice."""
-    usage = "give STUDY EMBEDDINGS LABELS [mined=PATH] [copies=N] [per_tile=N], the study in a-z, 0-9 and _"
+    usage = ("give STUDY EMBEDDINGS LABELS [mined=PATH] [copies=N] [per_tile=N] [file=NAME] [gate=PATH], the study in "
+             "a-z, 0-9 and _")
     if staged:
-        usage = usage.replace("[per_tile=N]", "[per_tile=N] [file=NAME] [truth=PATH] [necrosis=train|out]")
+        usage = usage.replace(" [gate=PATH]", " [truth=PATH] [necrosis=train|out]")
     if len(spec) < 3 or not STUDY.fullmatch(spec[0]):
         raise SystemExit(f"--cache {' '.join(spec)}: {usage}")
     options = dict(o.split("=", 1) if "=" in o else (o, "") for o in spec[3:])
@@ -120,11 +125,14 @@ def parse_cache(spec: list[str], per_tile: int, staged: bool = False) -> dict:
         raise SystemExit(f"--cache {' '.join(spec)}: copies at least 0 and only with mined=, per_tile at least 1")
     if options.get("file", STAGE_FILES[0]) not in STAGE_FILES:
         raise SystemExit(f"--cache {' '.join(spec)}: file= is one of {', '.join(STAGE_FILES)}")
+    if staged and "gate" in options:
+        raise SystemExit(f"--cache {' '.join(spec)}: gate= goes without --stages")
     if options.get("necrosis", "train") not in ("train", "out"):
         raise SystemExit(f"--cache {' '.join(spec)}: necrosis= is train or out")
     return {"study": spec[0], "embeddings": Path(spec[1]), "labels_dir": Path(spec[2]),
             "mined": Path(options["mined"]) if "mined" in options else None, "copies": copies, "per_tile": per,
             "labels_file": options.get("file", STAGE_FILES[0]),
+            "gate": Path(options["gate"]) if "gate" in options else None,
             "truth_dir": Path(options["truth"]) if "truth" in options else None,
             "necrosis": options.get("necrosis", "train")}
 
@@ -166,6 +174,44 @@ def load_cache(cache: dict) -> dict:
     return {**cache, "meta": meta, "label_meta": label_meta, "tiles": tiles, "patches": patches, "labels": labels,
             "tissue": tissue, "animals": animals, "tile_weight": tile_weights(labels, label_meta, labels_dir),
             "labels_sha256": sha256(labels_dir / "patch_labels.npy")}
+
+
+def load_gated_cache(cache: dict) -> dict:
+    """load_cache, then the label file named by file= and, with gate=, the patches the gate's head calls."""
+    cache = load_cache(cache)
+    path = cache["labels_dir"] / cache["labels_file"]
+    if path.name != STAGE_FILES[0]:
+        labels = np.load(path)
+        if labels.shape != cache["labels"].shape or labels.min() < -1 or labels.max() > 1:
+            raise SystemExit(f"{path}: not one value of -1, 0, 1 per patch of patch_labels.npy")
+        cache.update(labels=labels, labels_sha256=sha256(path),
+                     tile_weight=tile_weights(labels, cache["label_meta"], cache["labels_dir"]))
+    called, record = None, None
+    if cache["gate"] is not None:
+        with np.load(cache["gate"]) as stored:
+            score, cutoff, tiles = stored["score"], float(stored["cutoff"]), str(stored["tiles_sha256"])
+        if score.shape != cache["labels"].shape or tiles != hashlib.sha256(cache["tiles"].encode()).hexdigest():
+            raise SystemExit(f"{cache['gate']} was scored on other tiles than {cache['embeddings']}")
+        called = score >= cutoff
+        record = {"file": str(cache["gate"]), "sha256": sha256(cache["gate"]), "cutoff": cutoff,
+                  "patches_called": int(called.sum()),
+                  "rule": "a patch the gate's head calls (score at or above its cutoff) is never called by this head"}
+    return {**cache, "gate_called": called, "gate_record": record}
+
+
+def head_doses(caches: list[dict], names: list[str]) -> list[float] | None:
+    """Each animal's dose in mg/kg from the caches' tile manifests; None when a manifest or a dose is missing."""
+    found: dict[str, set[float]] = {a: set() for a in names}
+    for c in caches:
+        manifest = c["meta"].get("source_manifest")
+        if not manifest or not Path(manifest).exists():
+            return None
+        for row in json.loads(Path(manifest).read_text())["tiles"]:
+            if row["animal"] in found and row.get("dose_mg") is not None:
+                found[row["animal"]].add(float(row["dose_mg"]))
+    if any(len(doses) != 1 for doses in found.values()):
+        return None
+    return [next(iter(found[a])) for a in names]
 
 
 def described(cache: dict) -> tuple:
@@ -285,11 +331,12 @@ def gather(patches: np.ndarray, rows: np.ndarray, x: np.ndarray) -> None:
 
 
 def write_sample(caches: list[dict], out: Path) -> int:
-    """Write every cache's rows in --cache order: descriptions, tile, patch, label, animal, weight, mined, cache."""
+    """Write every cache's rows in --cache order: descriptions and the sample columns (tile to gated)."""
     total = sum(len(c["rows"]) for c in caches)
     x = np.lib.format.open_memmap(out / "sample_x.npy", mode="w+", dtype=caches[0]["patches"].dtype,
                                   shape=(total, caches[0]["patches"].shape[-1]))
-    columns: dict[str, list] = {k: [] for k in ("tile", "patch", "label", "animal", "weight", "mined", "cache")}
+    names = ("tile", "patch", "label", "animal", "weight", "mined", "cache", "gated")
+    columns: dict[str, list] = {k: [] for k in names}
     start = 0
     for k, c in enumerate(caches):
         rows = c["rows"]
@@ -302,6 +349,9 @@ def write_sample(caches: list[dict], out: Path) -> int:
         columns["weight"].append(c["weights"])
         columns["mined"].append(np.arange(len(rows)) >= c["n_random"])
         columns["cache"].append(np.full(len(rows), k, np.int16))
+        called = c.get("gate_called")
+        columns["gated"].append(np.zeros(len(rows), bool) if called is None
+                                else called.reshape(len(called), -1)[rows[:, 0], rows[:, 1]])
     x.flush()
     np.savez(out / "sample.npz", **{k: np.concatenate(v) for k, v in columns.items()})
     return total
@@ -320,6 +370,7 @@ def fit(job: tuple) -> dict:
     sample = np.load(sample_dir / "sample.npz")
     x = np.load(sample_dir / "sample_x.npy", mmap_mode="r")
     animal, label, weight, mined, cache = (sample[k] for k in ("animal", "label", "weight", "mined", "cache"))
+    gated = sample["gated"]
     train = ~np.isin(animal, held) & (label >= 0)
     used, counts = np.unique(animal[train & mined], return_counts=True)
     with threadpool_limits(threads):
@@ -336,6 +387,8 @@ def fit(job: tuple) -> dict:
             for k in np.unique(cache[own]).tolist():
                 check = own & (cache == k)
                 scores = head.predict_proba(scaler.transform(np.asarray(x[check], dtype=np.float32)))[:, 1]
+                if gated[check].any():
+                    scores = np.where(gated[check], 0.0, scores)  # below every cutoff
                 errors[validation][k] = [area_error(scores, label[check] == 1, c, weight[check]) for c in CUTOFFS]
                 checked[validation][k] = int(check.sum())
     (sample_dir / "fits" / f"{'+'.join(held)}.json").write_text(json.dumps({
@@ -1169,7 +1222,7 @@ def main() -> None:
     if staged_only:
         raise SystemExit(f"{', '.join(staged_only)}: only with --stages")
 
-    caches = [load_cache(parse_cache(spec, args.per_tile)) for spec in args.cache]
+    caches = [load_gated_cache(parse_cache(spec, args.per_tile)) for spec in args.cache]
     study_of = check_together(caches)
     names = list(study_of)
     meta, label_meta = caches[0]["meta"], caches[0]["label_meta"]
@@ -1229,6 +1282,8 @@ def main() -> None:
                 own_scores[start:start + CHUNK] = patch_score(patches[part], head["mean"], head["scale"],
                                                               head["coef"], head["intercept"])
             scores[tiles] = own_scores  # stored in half precision; the metrics below use the full scores
+            if cache["gate_called"] is not None:
+                own_scores = np.where(cache["gate_called"][tiles], np.float32(0), own_scores)
             own_labels = labels[tiles]
             counted = tissue[tiles] >= TISSUE
             if not counted.any():
@@ -1258,14 +1313,16 @@ def main() -> None:
         scores.flush()
 
     code = code_version(Path(__file__).name, "train_necrosis.py")
+    doses = head_doses(caches, names)
+    gated = any(c["gate_called"] is not None for c in caches)
     np.savez(args.out / "heads.npz", animals=np.array(names), cutoff=[cutoffs[a] for a in names],
              mean=np.stack([final[a]["mean"] for a in names]), scale=np.stack([final[a]["scale"] for a in names]),
              coef=np.stack([final[a]["coef"] for a in names]), intercept=[final[a]["intercept"] for a in names],
              encoder=meta["model"], grid=meta["patches"]["grid"], code=code,
              note=("score = sigmoid(((x - mean) / scale) @ coef + intercept) on a float16 patch description cast "
                    "to float32; the cutoff was chosen on one pass over whole training-grid tiles, on patches "
-                   f"with at least {TISSUE} tissue"),
-             study=np.array([study_of[a] for a in names]))
+                   f"with at least {TISSUE} tissue" + (", the gate's called patches never called" if gated else "")),
+             study=np.array([study_of[a] for a in names]), **({} if doses is None else {"dose_mg": np.array(doses)}))
 
     summary = summarise(caches[0]["folds"])
     results = {
@@ -1292,8 +1349,8 @@ def main() -> None:
         **summary,
         "folds": caches[0]["folds"],
         "files": {
-            "heads.npz": "per animal (animals order): scaler mean and scale, coef, intercept, cutoff, study; its note "
-                         "says what the cutoff applies to",
+            "heads.npz": "per animal (animals order): scaler mean and scale, coef, intercept, cutoff, study, dose_mg; "
+                         "its note says what the cutoff applies to",
             "patch_scores.npy": "float16, tiles x row x col: each training tile's patches scored by the head "
                                 "fitted without its animal; patch_scores_<k>.npy for cache k after the first",
             "sample_x.npy, sample.npz": (f"the training sample: descriptions, tile, patch (row * {meta['patches']['grid'][1]} + col), label, "
@@ -1321,6 +1378,8 @@ def main() -> None:
             "labels_code": c["label_meta"]["code"],
             "labels_rule": c["label_meta"]["rule"],
             "labels_sha256": c["labels_sha256"],
+            "labels_file": c["labels_file"],
+            "gate": c["gate_record"],
             "n_tiles": len(c["labels"]),
             "per_tile": c["per_tile"],
             "seed": SEED,
