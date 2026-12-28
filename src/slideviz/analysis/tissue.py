@@ -60,7 +60,7 @@ def mask_from_level(level: np.ndarray) -> np.ndarray:
 
 
 def crop_liver(level: np.ndarray, crop: dict | None, um_per_px: float) -> np.ndarray | None:
-    """A liver-only crop's liver on one RGB level, neither its fill nor synthetic white, shrunk by its grow; else None."""
+    """A liver-only crop's liver on one RGB level, not its fill or synthetic white, shrunk by its grow; else None."""
     if not crop or "fill" not in crop:
         return None
     # the fill is exact on a registered level too: the warp rounds
@@ -121,7 +121,7 @@ def pyramid_factor(fine_width: int, coarse_width: int) -> int:
 
 # a coarser level's pixel q is centred on fine pixel factor * q, as pyrDown halving places it
 def on_level(mask: np.ndarray, factor: int, top: int, left: int, shape_rc: tuple[int, int]) -> np.ndarray:
-    """A level's pixels from (top, left) over shape_rc on a coarser level's mask, coarse pixel q centred on factor * q."""
+    """A level's pixels from (top, left) over shape_rc on a coarser mask, coarse pixel q centred on factor * q."""
     rows = ((np.arange(top, top + shape_rc[0]) + factor // 2) // factor).clip(0, mask.shape[0] - 1)
     cols = ((np.arange(left, left + shape_rc[1]) + factor // 2) // factor).clip(0, mask.shape[1] - 1)
     return mask[np.ix_(rows, cols)]

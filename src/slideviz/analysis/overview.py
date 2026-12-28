@@ -1,4 +1,4 @@
-"""A downscaled slide PNG for CVAT annotation, with a JSON sidecar of the level and pixel size that map drawings back to the slide."""
+"""A downscaled slide PNG for CVAT, with a JSON of the level and pixel size that map drawings back to the slide."""
 
 from __future__ import annotations
 

@@ -1,5 +1,4 @@
-"""Build a shared map model folder from a train_patch_head.py output: heads, tile geometry, stain reference, encoder
-weights, model.json and a README.
+"""Build a shared map model folder from a train_patch_head.py output: heads, geometry, encoder, model.json, README.
 
     uv run --no-sync python make_model_folder.py --heads <train_patch_head.py output> --out <model folder> \
         --name "<what the heads map>" --hf <encoder's Hugging Face cache folder> \

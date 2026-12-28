@@ -73,7 +73,7 @@ def _read_tile(
     path: str, x: int, y: int, w: int, h: int, downsample: int, out_h: int, out_w: int
 ) -> np.ndarray:
     """One tile as RGB of exactly (out_h, out_w, 3), padded white where the slide edge clips the read."""
-    # reopened per tile: opening costs 0.5 ms against a 15 ms read
+    # the file is opened once per tile read
     with pyczi.open_czi(path) as czi:
         tile = czi.read(
             plane={"T": 0, "Z": 0, "C": 0},

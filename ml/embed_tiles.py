@@ -24,14 +24,14 @@ from PIL import Image
 from stain_norm import normalise, read_reference
 from torch.utils.data import DataLoader, Dataset
 
-# ungated, and PFM-DenseBench found it beats encoders 14x its size
+# Lunit ViT-S/8 DINO weights from the Hugging Face hub
 MODEL = "hf-hub:1aurent/vit_small_patch8_224.lunit_dino"
 
 # timm's default centre-crops to 90%, discarding tissue at the tile edge
 INPUT_PX = 224
 
 DTYPE = torch.float32
-# half precision halves the patch file, about 75 GB for the 124k training tiles
+# patch descriptions stored in half precision
 PATCH_DTYPE = torch.float16
 BATCH = 256
 WORKERS = 16

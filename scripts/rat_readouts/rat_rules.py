@@ -1,8 +1,7 @@
 """Pixel rules of the rat readouts: HMGB1-positive and negative nuclei on an IHC crop, red blood cells on an H&E crop.
 
 Both work on one RGB array of about 0.45 um/px against the slide's glass colour (slideviz.analysis.dab.stain_od,
-Ruifrok vectors); sizes are in um, so the rules hold at any level near that. Cut-offs picked by eye on probe
-windows of two blocks.
+Ruifrok vectors); sizes are in um, so the rules hold at any level near that.
 """
 
 from __future__ import annotations
@@ -35,7 +34,7 @@ NUC_RING_UM = 1.5  # nuclei grown by this before the cytoplasm DAB is taken from
 
 # Red blood cells on H&E: the DAB channel of the H&E matched onto the mouse colours (the necrosis map's matching)
 RBC_SMOOTH_UM = 1.5
-RBC_CUTOFF = 0.05  # the mouse rule's 0.015 marks 90 % of rat tissue; 0.05 covers packed red cells, not clean tissue
+RBC_CUTOFF = 0.05  # smoothed DAB-channel optical density at or above this is a red cell
 RBC_MERGE_UM = 1.0
 RBC_MIN_UM2 = 10.0  # single red cells stay; smaller specks go
 POOL_UM2 = 100.0  # red-cell pieces at least this large are pools (filled vessels, congestion, haemorrhage)

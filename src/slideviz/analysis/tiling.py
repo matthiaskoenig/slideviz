@@ -24,8 +24,7 @@ TILE_UM = 75.0
 # a tile below this much tissue is glass or a torn edge
 MIN_TISSUE = 0.5
 
-# OpenCV pyrDown's taps per axis (sum 16), the halving bioformats2raw --downsample-type GAUSSIAN used for the
-# pyramids the necrosis heads were trained on
+# OpenCV pyrDown's taps per axis (sum 16), the Gaussian halving of the pyramids the necrosis heads were trained on
 GAUSS_TAPS = np.array([1, 4, 6, 4, 1], dtype=np.int32)
 
 # output rows per strip of a halved region; a strip of a 9 Gpx slide's level 0 is a small part of it

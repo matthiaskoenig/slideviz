@@ -74,7 +74,7 @@ def calls_on_level(
     """Necrotic and measured masks of a call map on H&E level `index`, each pixel by the majority of the calls in it."""
     calls, meta = read_calls(path, key)
     factor = pyramid_factor(level_shapes[meta["level"]][1], level_shapes[index][1])
-    # call pixel p falls in level pixel (p + factor // 2) // factor, the exact mapping tissue.on_level uses the other way
+    # call pixel p falls in level pixel (p + factor // 2) // factor, the mapping tissue.on_level uses the other way
     start = -(factor // 2)
     necrotic, measured = bin_calls(calls, meta["origin_level_rc"], factor, (start, start), level_shapes[index])
     return necrotic, measured, meta

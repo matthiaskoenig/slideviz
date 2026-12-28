@@ -290,7 +290,7 @@ class Slide(BaseModel):
 
     @model_validator(mode="after")
     def _dose_fits_condition(self) -> Slide:
-        """A slide in the index has a condition; with a substance, dose 0 is control and any other dose the substance."""
+        """An indexed slide has a condition; with a substance, dose 0 is control and any other dose the substance."""
         if self.hours_after_dose is not None and self.substance is None:
             raise ValueError(f"hours_after_dose: {self.hours_after_dose} without a substance")
         if self.condition is None:

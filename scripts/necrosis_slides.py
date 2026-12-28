@@ -1,4 +1,4 @@
-"""The necrosis map on whole slides: per-patch scores snapped to the H&E's edges, on tissue without lumina, and the areas.
+"""The necrosis map on whole slides: per-patch scores snapped to the H&E's edges, on tissue without lumina; the areas.
 
     uv run python scripts/necrosis_slides.py --slides <slides> \
         --maps <predict_slide_patches.py output> --out <dir> --workers 5 \
@@ -101,7 +101,7 @@ def liver_on_grid(path: Path, slide: str, meta: dict, shape: tuple[int, int]) ->
 
 
 def one_slide(job: tuple) -> dict:
-    """One slide's record with the areas of the necrosis map and of the map before edge snapping; writes both call maps."""
+    """One slide's record with the areas of the necrosis map and the unsnapped map; writes both call maps."""
     path, slides, out, liver_path, version = job
     stored = np.load(path)
     meta = json.loads(str(stored["meta"]))
@@ -124,7 +124,8 @@ def one_slide(job: tuple) -> dict:
     calls = {"E": snapped_score >= cutoff, "D": score >= cutoff}
     n = max(1, int(measured.sum()))
     area = {code: round(float((call & measured).sum() / n), 4) for code, call in calls.items()}
-    maps = {f"call_{code}": np.where(measured, call, CALL_NOT_MEASURED).astype(np.uint8) for code, call in calls.items()}
+    maps = {f"call_{code}": np.where(measured, call, CALL_NOT_MEASURED).astype(np.uint8)
+            for code, call in calls.items()}
     record = {"slide": slide, "animal": meta["animal"], "cutoff": cutoff, "level": meta["level"],
               "um_per_px": meta["um_per_px"], "origin_level_rc": origin, "radius_px": radius, "lumen_um": lumen_um,
               "measured_px": int(measured.sum()), "tissue_mm2": round(n * (meta["um_per_px"] / 1000) ** 2, 3),
@@ -226,7 +227,8 @@ def main() -> None:
                                "LUMEN_OPEN_UM": tissue.LUMEN_OPEN_UM, "LUMEN_MIN_UM2": tissue.LUMEN_MIN_UM2}},
         "call_maps": f"<slide>_necrosis.npz: call_E and call_D, uint8 on the map's level from origin_level_rc; "
                      f"1 necrotic, 0 not, {CALL_NOT_MEASURED} not measured",
-        "score_maps": f"<slide>_necrosis_score.npz: score_E, the snapped score on the same grid, uint8 0 to {SCORE_SCALE} "
+        "score_maps": f"<slide>_necrosis_score.npz: score_E, the snapped score on the same grid, "
+                      f"uint8 0 to {SCORE_SCALE} "
                       f"for 0 to 1, {CALL_NOT_MEASURED} not measured; necrotic where it reaches the slide's cutoff",
         "mean_abs_area_error_vs_drawn": {"n": len(drawn), **error},
         "error_caveat": "against polygons that stop short of the necrosis edge and include pooled blood; information",

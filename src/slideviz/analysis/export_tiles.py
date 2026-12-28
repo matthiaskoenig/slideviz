@@ -1,4 +1,4 @@
-"""Annotated tiles written as PNGs plus one manifest with each tile's animal, the input of the embedding stage in ml/."""
+"""Annotated tiles written as PNGs plus one manifest with each tile's animal, the input of the embedding in ml/."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ def export_slide(
     tile_um: float = TILE_UM,
     target_um_per_px: float = TARGET_UM_PER_PX,
 ) -> list[Row]:
-    """Write each tissue tile of one slide as a PNG and return its rows with the annotated fraction; PNGs on disk are reused unless `rewrite`, which a grid change needs."""
+    """Write one slide's tissue tiles as PNGs, reused unless `rewrite`; return their rows with annotated fractions."""
     grid = build_grid(slide_path, scene, tile_um=tile_um, target_um_per_px=target_um_per_px)
     labels = label_grid(grid, polygons, overview)
 

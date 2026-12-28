@@ -22,7 +22,7 @@ REFINE_WINDOW_DEG = 3.0
 # beyond this from the best angle counts as a rival peak
 PEAK_SEPARATION_DEG = 20.0
 
-MIN_DICE = 0.90  # good blocks span 0.9235 to 0.9900
+MIN_DICE = 0.90  # below this whole-outline Dice, a pair is rejected and starts from a piece
 WEAK_SHARPNESS = 0.03  # below this, confirm the angle by intensity
 AREA_RATIO_LIMIT = 0.25
 
@@ -117,7 +117,7 @@ def best_rotation(
     fixed: np.ndarray, moving: np.ndarray, step: float = SWEEP_STEP_DEG,
     refine: bool = True,
 ) -> tuple[float, float, float, float]:
-    """Best angle, its Dice, the peak's sharpness, and the best mirrored Dice, which beats upright for a face-down section."""
+    """Best angle, its Dice, the peak's sharpness and the best mirrored Dice (above upright for a face-down section)."""
     scored = sweep_rotation(fixed, moving, step)
     angle, score = scored[0]
     sharpness = peak_sharpness(scored)
@@ -132,7 +132,7 @@ def best_rotation(
 def align(
     fixed: np.ndarray, moving: np.ndarray, fixed_shape_rc, moving_shape_rc, angle: float,
 ) -> tuple[np.ndarray, float]:
-    """An x/y matrix mapping the moving slide onto the fixed one at `angle`, rescaled from mask pixels to the `*_shape_rc` grids, and its mask Dice."""
+    """An x/y matrix of moving onto fixed at `angle`, from mask pixels to the `*_shape_rc` grids, and its mask Dice."""
     # the grid under _turn: rotated about the frame centre, recentred in the enlarged frame
     turned = _turn(moving, angle)
     rows, cols = moving.shape
@@ -191,7 +191,7 @@ class OutlineQC:
 
 
 def outline_qc(fixed: np.ndarray, moving: np.ndarray) -> OutlineQC:
-    """A pair's OutlineQC: reject (start from a piece) for low Dice or an area mismatch, weak for low sharpness (a round outline); a mirrored fit that beats upright is a note."""
+    """A pair's OutlineQC: reject on low Dice or area mismatch, weak on low sharpness, a note when mirrored wins."""
     angle, score, sharpness, mirrored = best_rotation(fixed, moving)
     ratio = float(moving.sum() / fixed.sum()) if fixed.sum() else 0.0
 

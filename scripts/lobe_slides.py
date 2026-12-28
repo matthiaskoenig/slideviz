@@ -81,7 +81,8 @@ def piece_map(path: Path) -> dict:
     col, _ = split_at((labels > 0).sum(axis=0))
     row, _ = split_at((labels > 0).sum(axis=1))
     centres = ndimage.center_of_mass(labels > 0, labels, ids)
-    quadrant = {p: ("T" if r < row else "B") + ("L" if c < col else "R") for p, (r, c) in zip(ids, centres, strict=True)}
+    quadrant = {p: ("T" if r < row else "B") + ("L" if c < col else "R")
+                for p, (r, c) in zip(ids, centres, strict=True)}
     return {"path": path, "level": level, "px_um": px_um, "um": um, "shape0": levels[0].shape[:2], "labels": labels,
             "lobe": quadrant, "mm2": {p: float(sizes[p - 1]) for p in ids}}
 
@@ -163,7 +164,7 @@ def assign(slide: dict, how: dict, lobes: np.ndarray, distance: list[np.ndarray]
 
 
 def boxes(slide: dict, names: dict[str, str]) -> dict[str, dict]:
-    """Per lobe: the level-0 box around its pieces plus MARGIN_UM, pieces, mm2 and the other lobes' share inside the box."""
+    """Per lobe: the level-0 box around its pieces plus MARGIN_UM, pieces, mm2 and the other lobes' share in the box."""
     labels, f0 = slide["labels"], slide["px_um"] / slide["um"]
     height0, width0 = slide["shape0"]
     margin = MARGIN_UM / slide["px_um"]
@@ -209,7 +210,7 @@ def picture(slide: dict, names: dict[str, str], note: str) -> Image.Image:
 
 
 def animal(paths: list[Path]) -> dict[str, dict]:
-    """One animal's slides: reference by the best median fit, the others fitted to it, lobes named, boxes and pictures."""
+    """One animal's slides: reference by the best median fit, the others fitted to it, lobes named, boxes, pictures."""
     slides = {slide_stem(p): piece_map(p) for p in paths}
     stems = list(slides)
     small = {n: resample(s["labels"] > 0, s["px_um"]) for n, s in slides.items()}

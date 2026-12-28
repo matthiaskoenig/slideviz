@@ -51,7 +51,8 @@ def read_info(path: Path, scene: int = 0) -> SlideInfo:
             y0=0,
             width=width,
             height=height,
-            pixel_size_um=pixel_size_um(level0.keyframe, tolerance=1e-3),  # NDPI rounds X and Y apart: 43990 against 43991
+            # NDPI rounds X and Y apart: 43990 against 43991
+            pixel_size_um=pixel_size_um(level0.keyframe, tolerance=1e-3),
         )
 
 

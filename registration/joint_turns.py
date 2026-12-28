@@ -104,7 +104,7 @@ def peaks(curve: np.ndarray) -> list[tuple[float, float]]:
 
 
 def pair_record(fixed: np.ndarray, moving: np.ndarray) -> tuple[np.ndarray, float, float]:
-    """The Dice curve on GRID in the matrix convention, the refined best Dice, and the piece anchor's matrix angle where the outline check rejects the pair (else nan)."""
+    """Dice curve on GRID, refined best Dice, piece anchor's matrix angle where the outline check fails (else nan)."""
     scored = sweep_rotation(fixed, moving)
     by_angle = dict(scored)
     sweep_curve = np.array([by_angle[float(a)] for a in GRID], np.float32)
@@ -277,7 +277,7 @@ def polish(angles: dict[int, float], fixed: set[int], refs: dict, pairs: dict) -
 
 
 def solve(block: Block) -> dict:
-    """The joint pick of one block: angle per stain, J of the stored and of the best combination, candidates per stain."""
+    """The joint pick of one block: angle per stain, J of the stored and best combination, candidates per stain."""
     m = len(block.movings)
     refs = reference_curves(block)
     pairs = {(a, b): sym_curve(block, a, b) for a in range(1, m + 1) for b in range(1, m + 1) if a != b}
@@ -306,7 +306,7 @@ def matrix_angle(matrix) -> float:
 
 
 def block_data(run: Path, reference: str, slides: list[str]) -> dict:
-    """One block of a rigid run for run_block: the reference first, then the stains, with each pair's link paths and rigid results."""
+    """One block of a rigid run for run_block: the reference, then the stains, with link paths and rigid results."""
     data: dict = {"reference": reference, "paths": {}, "stored": {}, "anchored": {}, "outline_dice": {}}
     for slide in slides:
         entry = json.loads((run / "rigid" / slide / "transforms.json").read_text())["slides"][slide]

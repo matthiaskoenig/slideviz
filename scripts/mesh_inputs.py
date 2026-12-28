@@ -1,7 +1,6 @@
-"""Cut one block's mesh inputs onto one H&E grid: tissue outline, lumina and their classes, necrosis map, CYP2E1 position.
+"""Cut one block's mesh inputs onto one H&E grid: tissue outline, lumina, lumen classes, necrosis map, CYP2E1 position.
 
-Writes <animal>_mesh_inputs.npz, which the mesh env reads with numpy alone. With --centre a square field,
-without it the whole section.
+Writes <animal>_mesh_inputs.npz, read by mesh/polygons.py. With --centre a square field, without it the whole section.
 """
 
 from __future__ import annotations
@@ -144,7 +143,8 @@ def main() -> None:
         "centre_level0_rc": args.centre,
         "size_um": args.size_um if args.centre else None,
         "layers": {
-            "tissue": f"section outline, tissue.mask_from_level on H&E level {coarse}, holes under {HOLE_PX} px there filled",
+            "tissue": (f"section outline, tissue.mask_from_level on H&E level {coarse}, "
+                       f"holes under {HOLE_PX} px there filled"),
             "lumen": "vessel lumina and tears inside the outline (necrosis_lumen.py)",
             "necrotic": "necrosis map, majority of its calls per pixel",
             "measured": "tissue the necrosis map covers (no glass, no lumen)",

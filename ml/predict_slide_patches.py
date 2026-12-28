@@ -31,7 +31,7 @@ the frozen encoder once, its patch descriptions are rounded to half precision as
 on the CPU while the GPU embeds the next batch, and each pixel's map value is the mean of the scores of the tiles
 covering it. A training slide is scored by the head fitted without its animal, against that head's cutoff; a slide
 outside training (another animal or species) by the mean of every head's score, against the mean of their cutoffs.
-The descriptions (about 90 GB a slide) are discarded after scoring. Each head used must first reproduce its stored
+The descriptions are discarded after scoring. Each head used must first reproduce its stored
 training scores bit for bit. Tiles must match the training tiles in pixel size and edge in um within TILE_TOLERANCE.
 
 The same pass keeps the encoder's attention: in its last block, the summary token's (CLS) attention to each patch,
@@ -71,7 +71,7 @@ from torch.utils.data import DataLoader
 from train_necrosis import code_version
 from train_patch_head import CHUNK, patch_score  # check_head scores by this chunk
 
-TILE_TOLERANCE = 0.05  # relative; rat level 1 is 0.4546 um/px, the mouse training tiles' 0.4421
+TILE_TOLERANCE = 0.05  # relative difference allowed in pixel size and tile edge
 QUEUE = 2  # batches copied off the GPU and waiting for the scoring thread
 ATTENTION_SUFFIX = "_attention.npz"
 ATTENTION_LOG2 = (-4.0, 4.0)  # log2 attention spanned by the uint8 codes 1 to 255; code 0: no tile covers the block

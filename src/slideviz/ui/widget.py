@@ -121,7 +121,7 @@ NUCLEAR_STAINS = tuple(s.value for s in NUCLEAR)
 READOUT_SUFFIX = "_readout.npz"
 
 # that run's per-slide numbers, beside the maps; a rerun is added under a dated name, and the newest is shown
-READOUT_RECORDS = ("dab_readout*.json", "cyp2e1_readout*.json")  # run records under the current and the old name
+READOUT_RECORDS = ("dab_readout*.json", "cyp2e1_readout*.json")  # file patterns of the readout's run records
 
 # necrosis_slides.py output beside the predictions: the necrosis map per slide or animal and the run's areas
 NECROSIS_SUFFIX = "_necrosis.npz"
@@ -226,7 +226,7 @@ def condition_text(row) -> str:
 
 
 def block_part(row) -> str:
-    """The block name after the animal, which tells one animal's cases and cutting rounds apart; empty without a case."""
+    """The block name after the animal, telling one animal's cases and cutting rounds apart; empty without a case."""
     return row["serial_block"].removeprefix(f"{row['animal_id']}_") if row["case_id"] else ""
 
 
@@ -307,7 +307,7 @@ def lobule_borders(path: Path, animal: str, stain: str, sha256: str | None) -> I
 
 
 def attention_layer(path: Path, animal: str, reference: str) -> Image:
-    """The stored attention of one H&E slide as a hidden layer on its grid, magma over ATTENTION_SHOWN_LOG2, clear where no tile was."""
+    """One H&E slide's stored attention as a hidden magma layer over ATTENTION_SHOWN_LOG2, clear where no tile was."""
     import numpy as np
     from matplotlib import colormaps
 
@@ -352,14 +352,14 @@ def class_layer(path: Path, animal: str, reference: str, what: str, colours: lis
 
 
 def sidecar_folder(row) -> Path:
-    """The folder of a slide's sidecar: beside its image, or the indexed folder itself when the image lies outside it."""
+    """The folder of a slide's sidecar: beside its image, or the indexed folder when the image lies outside it."""
     file = Path(row["file"])
     return Path(row["directory"]) if file.parts[:1] == ("..",) else (Path(row["directory"]) / file).parent
 
 
 @thread_worker
 def placed_maps(maps: list[tuple[Path, list[tuple[int, int]], float, str, str, tuple]]):
-    """Each call map on its H&E slide's pyramid level it is shown on, off the UI thread, with its layer name and colour."""
+    """Each call map on the H&E pyramid level it is shown on, off the UI thread, with its layer name and colour."""
     for path, level_shapes, level0_um, name, key, rgb in maps:
         yield (*call_level(path, level_shapes, level0_um, key), name, rgb)
 
@@ -581,7 +581,8 @@ class SlideList(QWidget):
     @staticmethod
     def _label(row) -> str:
         """One list entry per block: species, condition, dose, animal, case and lobe, each where present."""
-        parts = [condition_text(row), dose_text(row), " ".join(part for part in (row["animal_id"], block_part(row)) if part),
+        parts = [condition_text(row), dose_text(row),
+                 " ".join(part for part in (row["animal_id"], block_part(row)) if part),
                  filter_text("lobe", row["lobe"]) if row["lobe"] else ""]
         return f"{row['species']:<6} " + "  ".join(part for part in parts if part)
 
@@ -879,7 +880,7 @@ class SlideList(QWidget):
         return path if path is not None and path.exists() else None
 
     def _load_necrosis(self, animal: str, shown: list[dict]) -> None:
-        """Add each H&E slide's necrosis and pre-necrosis maps, when they exist, placed on its pyramid off the UI thread."""
+        """Add each H&E slide's existing necrosis and pre-necrosis maps, placed on its pyramid off the UI thread."""
         maps = []
         for opened in shown:
             row = opened["row"]

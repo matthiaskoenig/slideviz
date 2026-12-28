@@ -40,18 +40,21 @@ CALL_OPACITY = 0.42
 UNFINISHED = "failed or still running"
 STATUS = {"done": "#009E73", "partly done": "#E69F00", "failed": "#D55E00", "error": "#D55E00", UNFINISHED: "#D55E00",
           "not run": "#999999"}
-# gpu1's data disk, which a laptop mounts with sshfs to open the view folder
+# the data disk another computer mounts with sshfs to open the view folder
 MOUNTED = Path("/data")
 
 STYLE = """
 :root { --ink: #1b1f24; --soft: #5b6472; --line: #dfe3e8; --bg: #f6f7f9; --accent: #0072B2; }
 * { box-sizing: border-box; }
-body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
-header { position: sticky; top: 0; z-index: 5; background: #fff; border-bottom: 1px solid var(--line); padding: 12px 24px 0; }
+body { margin: 0; background: var(--bg); color: var(--ink); \
+font: 14px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { position: sticky; top: 0; z-index: 5; background: #fff; \
+border-bottom: 1px solid var(--line); padding: 12px 24px 0; }
 header h1 { margin: 0; font-size: 19px; }
 header .sub { color: var(--soft); font-size: 12.5px; }
 .badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
-.badge { border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; font-size: 12px; background: var(--bg); }
+.badge { border: 1px solid var(--line); border-radius: 999px; padding: 1px 10px; \
+font-size: 12px; background: var(--bg); }
 nav { display: flex; flex-wrap: wrap; gap: 2px; align-items: center; }
 nav a { padding: 6px 10px; color: var(--soft); text-decoration: none; font-weight: 600; font-size: 13px; }
 nav a:hover { color: var(--ink); }
@@ -138,7 +141,8 @@ def number(value: object, digits: int = 1) -> str:
         return e(value)
 
 
-def table(head: list[str], rows: list[list[str]], flags: list[bool] | None = None, numeric: set[int] = frozenset()) -> str:
+def table(head: list[str], rows: list[list[str]], flags: list[bool] | None = None,
+          numeric: set[int] = frozenset()) -> str:
     """A sortable table; cells are given as HTML; flagged rows are tinted."""
     flags = flags or [False] * len(rows)
     out = ["<div class='scroll'><table><thead><tr>", *(f"<th>{e(h)}</th>" for h in head), "</tr></thead><tbody>"]
@@ -265,7 +269,7 @@ def registration_part(run: Path, ok: list[dict], jobs: list, order: list[str]) -
     for stem in expected:
         r = rows.get(stem)
         state = "not run" if r is None else "error" if "failed" in r else "done"
-        # rows written before grades are graded from their 4-place Dice
+        # rows without a grade are graded from their 4-place Dice
         rank = (r.get("grade") or grade(r["outline_dice"])
                 if state == "done" and r.get("outline_dice") is not None else None)
         if state == "done" and rank is not None:
@@ -273,7 +277,8 @@ def registration_part(run: Path, ok: list[dict], jobs: list, order: list[str]) -
         cells.append([e(stem), e((r or {}).get("reference")), number((r or {}).get("angle_deg"), 2),
                       number((r or {}).get("scale"), 4), number((r or {}).get("outline_dice"), 4), e(rank),
                       number((r or {}).get("median_um")), number((r or {}).get("p95_um")),
-                      e((r or {}).get("seconds")), status_cell(state) + (f": {e(r['failed'])}" if state == "error" else "")])
+                      e((r or {}).get("seconds")),
+                      status_cell(state) + (f": {e(r['failed'])}" if state == "error" else "")])
         flags.append(state != "done" or rank == "Bad")
         source = run / "registration" / "rigid" / stem / f"{stem}_overlap.png"
         if r is not None and source.exists():
@@ -281,7 +286,8 @@ def registration_part(run: Path, ok: list[dict], jobs: list, order: list[str]) -
             jobs.append(("overlap", source, target))
             line = (f"error: {e(r['failed'])}" if state == "error" else
                     f"{e(rank)}, Dice {number(r.get('outline_dice'), 3)}, median {number(r.get('median_um'))} µm")
-            cards.append(f"<div class='card'>{figure(rel(target, run), stem, rel(source, run))}{e(stem)}<br>{line}</div>")
+            cards.append(f"<div class='card'>{figure(rel(target, run), stem, rel(source, run))}"
+                         f"{e(stem)}<br>{line}</div>")
     done = len(rows) - len(errors)
     state = ("done" if len(rows) == len(expected) and not errors else "error" if rows and not done
              else "partly done" if rows else "not run")
@@ -289,8 +295,9 @@ def registration_part(run: Path, ok: list[dict], jobs: list, order: list[str]) -
                + (f", {len(errors)} with an error" if errors else ""))
     *upper, lowest = GRADES
     cuts = ", ".join(f"{name} from {GRADES[name]:.2f}" for name in upper) + f", {lowest} below (tinted)"
-    body = (f"<p class='note'>Every stain onto the reference of its animal and lobe, the first of {e(', '.join(order))} "
-            f"it holds: outline rigid, then non-rigid. Grade from the outline Dice after the rigid step: {cuts}. "
+    body = (f"<p class='note'>Every stain onto the reference of its animal and lobe, the first of "
+            f"{e(', '.join(order))} it holds: outline rigid, then non-rigid. Grade from the outline Dice after the "
+            f"rigid step: {cuts}. "
             "Median and p95: how far the non-rigid step moved points over the tissue. Pictures: tissue edges after "
             "the rigid step, reference magenta, stain green, grey where they meet.</p>"
             + table(head, cells, flags, {2, 3, 4, 6, 7, 8}) + f"<div class='grid'>{''.join(cards)}</div>")
@@ -444,7 +451,8 @@ def write(run: Path) -> Path:
 <header><h1>slideviz run: {e(run.name)}</h1>
 <div class="sub">{e(run)} · code {e(record.get('code'))} · started {e(record.get('written'))} · report {written}</div>
 <div class="badges">{''.join(f"<span class='badge'>{b}</span>" for b in badges)}</div>
-<nav><a href="#steps">Steps</a>{''.join(f"<a href='#{k}'>{e(t.split('. ')[1])}</a>" for k, (t, _, _, b) in parts.items() if b)}
+<nav><a href="#steps">Steps</a>{''.join(f"<a href='#{k}'>{e(t.split('. ')[1])}</a>"
+                                        for k, (t, _, _, b) in parts.items() if b)}
 <a href="#logs">Logs</a><input id="search" type="search" placeholder="Search slides, animals, stains"></nav></header>
 <main><section id="steps"><h2>Steps</h2>{steps}</section>{sections}{note}
 <section id="logs"><h2>Logs</h2>{logs_part(run)}</section></main>

@@ -1,4 +1,4 @@
-"""Train the per-patch head: the tile head's classifier, fitted on the encoder's patch descriptions of one or more caches.
+"""Train the per-patch head: the tile head's classifier, fitted on the patch descriptions of one or more caches.
 
     uv run python train_patch_head.py --cache mouse <embed_tiles.py --patches output> <labels folder> \
         [mined=<mined.npz>] [copies=3] [per_tile=16] [file=patch_classes.npy] [gate=<head_scores.py output>] \
@@ -14,11 +14,11 @@ the lowest mean area error over the other animals, each scored by the head fitte
 fewer than three animals; those heads saw the animal, so its own results carry that leak. Training uses a fixed
 random sample of per_tile tissue patches per tile, drawn per cache in --cache order, each from a fresh seed; a cache's
 mined patches (mined.npz: tile, patch, animal, all labelled 0) follow its random rows until each appears copies times,
-train every head not held out on their animal and stay out of the area errors. Then every patch of every training tile is scored by the head fitted without its
-animal. file= names the labels folder's file that holds the labels (values -1, 0, 1). gate= names another head's
-scores on the cache's tiles (head_scores.py): a patch that head calls is never called by this one, in the cutoff's area
-errors and in the metrics; the stored scores stay as fitted. heads.npz holds each animal's dose where the tile
-manifests give one.
+train every head not held out on their animal and stay out of the area errors. Then every patch of every training
+tile is scored by the head fitted without its animal. file= names the labels folder's file that holds the labels
+(values -1, 0, 1). gate= names another head's scores on the cache's tiles (head_scores.py): a patch that head calls is
+never called by this one, in the cutoff's area errors and in the metrics; the stored scores stay as fitted. heads.npz
+holds each animal's dose where the tile manifests give one.
 """
 
 from __future__ import annotations
@@ -40,7 +40,7 @@ from sklearn.preprocessing import StandardScaler
 from threadpoolctl import threadpool_limits
 from train_necrosis import CLASS_WEIGHT, CUTOFFS, MAX_ITER, area_error, code_version
 
-# a tile's patches overlap in what they see, so a few per tile carry most of what the tile can teach
+# tissue patches sampled per tile
 PER_TILE = 16
 SEED = 0
 TISSUE = 0.5  # patch_labels.py's HALF: a patch at least half tissue
@@ -226,7 +226,8 @@ def draw_rows(cache: dict) -> None:
     """Keep on the cache its random rows (tile, patch, area weight), then its mined rows at weight 0."""
     index, weights = pick(cache["tissue"], cache["per_tile"])
     extra, record = add_mined(cache, index) if cache["mined"] else (np.zeros((0, 2), np.int64), None)
-    cache.update(rows=np.concatenate([index, extra]), weights=np.concatenate([weights, np.zeros(len(extra), np.float32)]),
+    cache.update(rows=np.concatenate([index, extra]),
+                 weights=np.concatenate([weights, np.zeros(len(extra), np.float32)]),
                  n_random=len(index), hard_negatives=record)
 
 
@@ -286,7 +287,7 @@ def write_sample(caches: list[dict], out: Path) -> int:
 
 
 def patch_score(x: np.ndarray, mean: np.ndarray, scale: np.ndarray, coef: np.ndarray, intercept: float) -> np.ndarray:
-    """Necrosis score per patch description: sigmoid of the standardised float32 description dotted with coef plus intercept, as float32."""
+    """Necrosis score per patch: sigmoid of the standardised float32 description dotted with coef plus intercept."""
     x = np.asarray(x, dtype=np.float32)
     logit = ((x - mean) / scale) @ coef + intercept
     return (1 / (1 + np.exp(-logit))).astype(np.float32)
@@ -431,7 +432,8 @@ def main() -> None:
             else:
                 final[result["held"][0]] = result
             fit_errors.append({"held": result["held"], "n_iter": result["n_iter"], "n_train": result["n_train"],
-                               "errors": {v: {str(k): e for k, e in per.items()} for v, per in result["errors"].items()},
+                               "errors": {v: {str(k): e for k, e in per.items()}
+                                          for v, per in result["errors"].items()},
                                "checked_rows": {v: {str(k): n for k, n in per.items()}
                                                 for v, per in result["checked"].items()}})
             if done % 20 == 0 or done == len(jobs):
@@ -484,7 +486,8 @@ def main() -> None:
             }
             cache["folds"].append(fold)
             folds.append(fold)
-            print(f"{a} ({cache['study']}, cache {k}): cutoff {fold['cutoff']:.3f}, area {fold['area_true']:.1%} drawn, "
+            print(f"{a} ({cache['study']}, cache {k}): cutoff {fold['cutoff']:.3f}, "
+                  f"area {fold['area_true']:.1%} drawn, "
                   f"{fold['area_predicted']:.1%} called, DSC {fold['dsc']} ({fold['dsc_all']} with the band), "
                   f"IoU {fold['iou']} ({fold['iou_all']}), {fold['n_iter']} iterations", flush=True)
         scores.flush()
@@ -510,7 +513,8 @@ def main() -> None:
         "max_iter": MAX_ITER,
         "label": label_meta.get("label", "necrosis"),
         "cutoff_from": args.cutoff_from,
-        "split": (f"leave one animal out; the cutoff chosen on the {len(names) - 1} training animals, each left out in turn"
+        "split": (f"leave one animal out; the cutoff chosen on the {len(names) - 1} training animals, "
+                  "each left out in turn"
                   if inner_rule else f"leave one animal out; the cutoff chosen on the other {len(names) - 1} "
                   "animals, each scored by the head fitted without it (heads that saw the held-out animal)"),
         "cutoff_objective": (f"mean absolute area error over the {'inner' if inner_rule else 'other'} animals, on "
@@ -530,7 +534,8 @@ def main() -> None:
                          "its note says what the cutoff applies to",
             "patch_scores.npy": "float16, tiles x row x col: each training tile's patches scored by the head "
                                 "fitted without its animal; patch_scores_<k>.npy for cache k after the first",
-            "sample_x.npy, sample.npz": (f"the training sample: descriptions, tile, patch (row * {meta['patches']['grid'][1]} + col), label, "
+            "sample_x.npy, sample.npz": ("the training sample: descriptions, tile, patch "
+                                         f"(row * {meta['patches']['grid'][1]} + col), label, "
                                          "animal, weight (area only, 0 on mined rows), mined, cache"),
             "fits/": "per fit: held animals, training rows, mined rows used per animal, rows checked",
             "fit_errors.json": "per fit in job order: area error per held animal, cache and cutoff, unrounded",

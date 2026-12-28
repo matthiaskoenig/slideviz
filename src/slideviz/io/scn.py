@@ -79,7 +79,9 @@ def regions(slide: tifffile.TiffFile) -> list[Region]:
             continue
         light = image.findtext(f"{ns}scanSettings/{ns}illuminationSettings/{ns}illuminationSource")
         if light not in (None, "brightfield"):
-            raise ValueError(f"{Path(slide.filename).name}: region {image.get('name')} is {light}, only brightfield is read")
+            raise ValueError(
+                f"{Path(slide.filename).name}: region {image.get('name')} is {light}, only brightfield is read"
+            )
         found.append(Region(
             name=image.get("name", ""),
             offset_x_nm=int(view.get("offsetX", 0)),
@@ -161,7 +163,7 @@ def _compose(placements: tuple[Placement, ...], block_info: dict | None = None) 
 
 
 def canvas_levels(found: list[Region], arrays: list[list[zarr.Array]]) -> list[da.Array]:
-    """One canvas level per stored level, each region read from its level of the same pixel size; later regions on top."""
+    """A canvas level per stored level, each region read from its level of the same pixel size; later regions on top."""
     height, width, pixel, left, top = canvas(found)
     # the region with the most stored levels sets the canvas levels
     deepest = max(range(len(found)), key=lambda i: len(arrays[i]))

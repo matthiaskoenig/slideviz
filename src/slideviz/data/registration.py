@@ -17,7 +17,7 @@ DEFAULT_REFERENCE = ("he",)  # stains tried in order for a block's reference
 
 
 def reference_of(stains: dict[str, str], order: Sequence[str] = DEFAULT_REFERENCE) -> str:
-    """The stem of a block's reference from {stem: stain}: its one slide of the first stain in `order` it holds; ValueError when it holds none of them, several of that stain, or nothing else."""
+    """A block's reference: its one slide of the first stain in `order`; ValueError if none, several or nothing else."""
     stain = next((s for s in order if s in stains.values()), None)
     if stain is None:
         raise ValueError(f"no {' or '.join(order)} slide not excluded, so no reference")
@@ -45,7 +45,7 @@ def block_references(blocks: dict[str, dict[str, str]],
 
 def napari_affine(registration: Registration, pixel_size_um: float = 1.0,
                   moving_um: float | None = None) -> np.ndarray:
-    """The transform as napari wants it: row/column order, in world um, for a moving layer scaled by `moving_um` (default the reference's `pixel_size_um`)."""
+    """The transform in napari's row/column order and world um, for a moving layer scaled by `moving_um`."""
     matrix = SWAP_XY @ np.array(registration.matrix, float) @ SWAP_XY
     # the matrix maps moving px to reference px; the layer's scale already turned moving px into moving um
     matrix[:2, :2] *= pixel_size_um / (moving_um or pixel_size_um)
@@ -54,7 +54,7 @@ def napari_affine(registration: Registration, pixel_size_um: float = 1.0,
 
 
 def from_run(run_dir: Path, method: str, code: str | None = None) -> dict[str, Registration]:
-    """A run's transforms.json as Registrations by slide stem, reference excluded; `method` and `code` record what produced it."""
+    """A run's transforms.json as Registrations by slide stem, reference excluded, with `method` and `code`."""
     data = json.loads((run_dir / "transforms.json").read_text())
     reference = Path(data["reference"]).name.split(".")[0]
 

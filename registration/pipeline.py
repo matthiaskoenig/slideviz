@@ -15,8 +15,8 @@ Pairs posed on one piece (outline_register.py) are listed at the end for a check
 
 Works on copies. The run directory gets links to the slides and copies of their
 sidecars, and the transforms go into those copies, so the source set stays as it is
-until the run has been checked. `<out>/slides/` has the NAS layout (sidecars named
-<stem>.json, non-rigid fields in transforms/) and holds finished slides only; copies move to
+until the run has been checked. `<out>/slides/` (sidecars named
+<stem>.json, non-rigid fields in transforms/) holds finished slides only; copies move to
 `<out>/failed/` for a slide whose registration raised an error, and its reference's too when
 no slide of the block registered;
 copies of a slide marked excluded since an earlier run move to `<out>/excluded/`.
@@ -64,7 +64,7 @@ REGISTRATION_PROJECT = Path(__file__).resolve().parent
 SLIDEVIZ_PYTHON = [sys.executable]  # the slideviz venv this pipeline runs in
 # this folder's venv; --no-sync: main() syncs it once before the blocks run in parallel
 REGISTRATION_PYTHON = ["uv", "run", "--no-sync", "python"]
-SCALE_TOLERANCE = 0.10  # true section scales lie between 0.96 and 1.01 of the pixel-size ratio
+SCALE_TOLERANCE = 0.10  # allowed relative deviation of the fitted scale from the pixel-size ratio
 SHEAR_TOLERANCE = 1.05  # a similarity transform is isotropic
 NONRIGID_INPUT = "haematoxylin"
 RIGID_METHOD = (f"outline rigid (slideviz): rotation sweep of the tissue outlines at "
@@ -80,7 +80,7 @@ JOINT_CONTEXT = multiprocessing.get_context("spawn")
 
 
 def check_geometry(matrix, expected_scale: float = 1.0) -> str | None:
-    """Why this transform is implausible for two sections off one block, or None; `expected_scale` is the pixel-size ratio."""
+    """Why this transform is implausible for two sections off one block, or None; `expected_scale`: pixel-size ratio."""
     linear = np.asarray(matrix, float)[:2, :2]
     determinant = float(np.linalg.det(linear))
     if determinant < 0:
@@ -185,7 +185,7 @@ def prepare(reference: str, slide: str, sidecars: dict[str, dict], source: Path,
 
 def rigid(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code: str,
           angle: float | None = None) -> dict:
-    """Outline-register one slide onto the reference, from `angle` (matrix degrees) when given, and write the matrix into its sidecar copy."""
+    """Outline-register one slide onto the reference, from `angle` (matrix degrees) if given, into its sidecar copy."""
     out = run / "rigid" / slide
     for stale in [out / "transforms.json", out / "outline_error.csv",
                   *out.glob("*_overlap.png")]:
@@ -254,7 +254,7 @@ def set_aside(names: list[str], run: Path, into: str = "failed") -> None:
 
 
 def attempt(row: dict, run: Path, step, *args) -> None:
-    """One step of a slide not failed yet, its results and seconds into its row; a failure is recorded there and its copies set aside."""
+    """One step of a slide not failed yet, results and seconds into its row; a failure recorded, copies set aside."""
     if "failed" in row:
         return
     start = time.time()
@@ -283,7 +283,7 @@ def refit(reference: str, slide: str, sidecars: dict[str, dict], run: Path, code
 
 
 def joint_pick(block: str, reference: str, rows: list[dict], run: Path) -> dict[str, float]:
-    """The joint pick of one block's turns from its rigid results, in a process of its own; slide -> matrix angle of each stain it turns."""
+    """The joint pick of one block's turns in a process of its own; slide -> matrix angle of each stain it turns."""
     slides = [row["slide"] for row in rows if "failed" not in row]
     if not slides:
         return {}
@@ -296,7 +296,7 @@ def joint_pick(block: str, reference: str, rows: list[dict], run: Path) -> dict[
 
 def register_block(sidecars: dict[str, dict], source: Path, run: Path, code: str,
                    grid_um: float, order: list[str]) -> list[dict]:
-    """Every slide of one block onto its reference: rigid, the joint pick of the block's turns, non-rigid; rows of the run record."""
+    """Every slide of one block onto its reference (rigid, joint pick, non-rigid); rows of the run record."""
     reference = reference_of({name: data["stain"] for name, data in sidecars.items()}, order)
     block = sidecars[reference]["serial_block"]
     rows = []
@@ -337,7 +337,7 @@ def write_record(run: Path, this_run: dict, rows: list[dict]) -> None:
         "joint_method": JOINT_METHOD,
         "nonrigid_input": NONRIGID_INPUT,
         "runs": [*record["runs"], this_run],
-        # rows of runs from before the per-slide record, one per block
+        # an existing 'blocks' list (one row per block) is carried over unchanged
         **({"blocks": record["blocks"]} if "blocks" in record else {}),
         "slides": sorted([*kept, *rows], key=lambda row: row["slide"]),
     }, indent=1) + "\n")

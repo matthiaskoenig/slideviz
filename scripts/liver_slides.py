@@ -1,47 +1,16 @@
 """Write one liver-only slide per scan: a crop of its working slide showing only the grown liver, and a sidecar copy.
 
-Every slide sidecar in --slides (a project's working slides, <project>/slideviz/: <stem>.crop of a scan in
-lab_originals/ beside <stem>.json) whose stem matches --pattern is cut by its liver mask <stem>_liver.npz
-(slideviz.analysis.pieces), found in the --masks folders by the working-slide stem; masks made under earlier stems are
-carried onto the working stems first.
-
-1. Mask: it names the slide, lies on the slide's level 0 and on the shape of the slide's level it names, at that
-   level's pixel size within UM_TOL, and holds liver. A slide without a mask is listed in missing.tsv. Refused and
-   listed: a mask on another grid, a mask without liver ("no liver"), a working crop that already carries a mask, a
-   registration fitted on another level 0, a non-rigid field missing or changed. None of these gets a crop.
-2. Grow: the liver grown up to --grow-um into glass, never into other tissue (pieces.grow, every other piece as the
-   block: pieces not called liver, the part that is not liver of a mixed or split piece, another lobe's pieces). Free
-   crumbs lie farther than the rule's attach distance from every piece, beyond the grow.
-3. Glass colour: the per-channel median of the mask level's pixels up to --glass-band-um beyond the grown liver and
-   farther than --glass-gap-um from tissue (the mask's own piece rule on that level, and its pieces), neither white on
-   every channel nor dark (brightest channel under DARK). A median whose grey (mean of the channels) reaches
-   pieces.SYNTHETIC_GREY is lowered on every channel to grey SYNTHETIC_GREY - 1, so every tissue rule counts the fill
-   as glass and never as synthetic white. Refused: fewer than MIN_GLASS_PX such pixels, glass that bright beside more
-   pure white than glass in the band, or a colour the piece rule reads as stained tissue on the crop's mask level.
-4. Crop: --out/<stem>.crop with the working crop's parent, box, scene, label and other keys (a slide in another format:
-   its whole glass, label "liver"), method "<old method>; liver only (scripts/liver_slides.py)", the grown liver as
-   mask on the mask level and the glass colour as fill (slideviz.io.crop), and `liver`: the mask file relative to the
-   crop, its sha256, the grow and glass distances, writer, code and time. Read back: the crop's mask equals the grown
-   liver and its levels have the working slide's shapes, else the crop is removed and the slide fails.
-   A stain mask names the reference slide its pieces were called on; a reference mask carried onto a working stem is
-   found by the stem it was called under (meta source old_stem).
-5. Sidecar copy under the working sidecar's name: `file` the new crop, `layers` dropped (maps read from the whole
-   slide), `registration` kept and its non-rigid field linked as --out/<path> to the working one; validated as a Slide
-   before anything is written.
-
-Writes into --out: the crops, the sidecar copies and the field links; liver_slides.tsv (one row per slide: source,
-box, level, um per px, mask, the writer and method that called its pieces, liver, grown, the pieces not called liver
-and the tissue on them by the mask's rule, free crumbs mm2, glass colour, crop sha256, outcome), missing.tsv (slides
-without a mask) and liver_slides.json (inputs with
-sha256, code, settings, the slides without a crop by outcome with reasons, times). An existing crop or sidecar copy
-stops that slide; tables of a repeated run carry its start time. Exit status 1 when a slide failed, stopped or lacks
-its slide file, or when no crop was written.
-
 Runs in the slideviz venv from the repo root (the variables before nice):
 
     CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=2 NUMPY_MADVISE_HUGEPAGE=0 nice -n 5 .venv/bin/python \
         scripts/liver_slides.py --slides <project>/slideviz --masks <folder> [--masks <folder> ...] --out <dir> \
         [--pattern '*'] [--grow-um 60] [--glass-gap-um 50] [--glass-band-um 100] [--workers 8]
+
+Every slide sidecar in --slides whose stem matches --pattern is cut by its liver mask <stem>_liver.npz from the
+--masks folders: the liver is grown up to --grow-um into glass, never into other tissue, and the rest is filled with
+the glass colour. Writes into --out the crops, the sidecar copies with links to their non-rigid fields,
+liver_slides.tsv, missing.tsv and liver_slides.json. Exit status 1 when a slide failed, stopped or lacks its slide
+file, or when no crop was written.
 """
 
 from __future__ import annotations

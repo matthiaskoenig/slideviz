@@ -83,11 +83,11 @@ REGISTRATION = REPO / "registration" / "pipeline.py"
 TILES = REPO / "scripts" / "export_field_tiles.py"
 CALLS = REPO / "scripts" / "necrosis_slides.py"
 ML = REPO / "ml"
-# the shared model folder on gpu1 (copy on the NAS: image.analysis/slideviz_models/)
+# the shared necrosis model folder; SLIDEVIZ_MODEL overrides it
 MODEL = Path(os.environ.get("SLIDEVIZ_MODEL", "/data/slideviz/models/necrosis_map_2026-11-22"))
 NECROSIS_RECORD = "necrosis_slides.json"
 READOUT = REPO / "scripts" / "dab_readout.py"
-READOUT_RECORDS = ("dab_readout.json", "cyp2e1_readout.json")  # the readout's record, the current name first
+READOUT_RECORDS = ("dab_readout.json", "cyp2e1_readout.json")  # record names; dab_readout.py writes the first
 # the HTML report after a step (slideviz.report) is stopped after this long
 REPORT_TIMEOUT_S = 1800
 # Okabe-Ito, readable with colour vision deficiency; markers tell lobes apart as well
@@ -286,7 +286,7 @@ def main() -> None:
     if args.substance.upper() not in {c.value for c in Condition}:
         sys.exit(f"--substance '{args.substance}': no condition {args.substance.upper()} in the schema "
                  f"(known: {', '.join(c.value for c in Condition)})")
-    # a run folder keeps the --reference of its first run; slides.json from before the option means he
+    # a run folder keeps the --reference of its first run; a slides.json without a reference means he
     written = out / "slides.json"
     earlier = json.loads(written.read_text()).get("reference", list(DEFAULT_REFERENCE)) if written.exists() else None
     if earlier is not None and earlier != args.reference:
@@ -377,7 +377,7 @@ def results(ok: list[dict], out: Path) -> None:
                     row["necrotic_pct"] = round(100 * necrotic[s["stem"]]["area_E"], 2)
                 continue
             reg = registered.get(s["stem"], {})
-            # rows written before grades are graded from their 4-place Dice
+            # rows without a grade are graded from their 4-place Dice
             row[f"{s['stain']}_grade"] = ("reference" if s["stem"] in references else None if not reg
                                           else "error" if "failed" in reg
                                           else reg.get("grade") or grade(reg["outline_dice"]))

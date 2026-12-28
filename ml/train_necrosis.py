@@ -63,7 +63,7 @@ def overlap(truth: np.ndarray, predicted: np.ndarray) -> float | None:
 
 
 def area_error(scores: np.ndarray, truth: np.ndarray, cutoff: float, weight: np.ndarray | None = None) -> float:
-    """How far this cutoff puts predicted necrotic area from the annotated area, each element weighted by `weight` when given."""
+    """Gap between predicted and annotated necrotic area at this cutoff, elements weighted by `weight` when given."""
     return abs(float(np.average(scores >= cutoff, weights=weight) - np.average(truth, weights=weight)))
 
 
@@ -76,7 +76,7 @@ def fit_head(x: np.ndarray, y: np.ndarray) -> tuple[StandardScaler, LogisticRegr
 
 
 def code_version(*files: str) -> str:
-    """The git commit the caller ran from, marked dirty for a changed tree and untracked unless git tracks every one of `files`."""
+    """The git commit the caller ran from, marked dirty for a changed tree, untracked unless git tracks all `files`."""
     here = Path(__file__).parent
     found = subprocess.run(["git", "describe", "--always", "--dirty"], capture_output=True,
                            text=True, check=False, cwd=here)
@@ -175,7 +175,7 @@ def fold(
             "false_negative": int(matrix[1, 0]),
             "true_positive": int(matrix[1, 1]),
         },
-        # the readout is percent necrotic area, so slide level is what the project reports
+        # slide-level necrotic area, true and predicted
         "area_true": round(float(truth.mean()), 4),
         "area_predicted": round(float(predicted.mean()), 4),
     }
@@ -334,7 +334,7 @@ def main() -> None:
             f"{len(meta['animals'])} animals, so each fold trains on "
             f"{len(meta['animals']) - 1}; a fold is one slide"
         ),
-        # cutoff chosen against necrotic area, the manuscript's measure
+        # the cutoff objective is the necrotic area
         "area_note": (
             "percent necrotic area is the reported readout; the cutoff is selected on "
             "training animals only, so the held-out area is not fitted"

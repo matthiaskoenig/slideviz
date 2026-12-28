@@ -155,7 +155,7 @@ def prepare(view: np.ndarray, view_um: float, tissue: np.ndarray, necrotic: np.n
 
 
 def _level(values: np.ndarray, trust: np.ndarray, sigma_px: float, grid_um: float) -> np.ndarray:
-    """Masked Gaussian, falling back to 3x and 10x wider scales (at most LEVEL_MAX_UM) and the median where trust is thin."""
+    """Masked Gaussian; 3x and 10x wider scales (up to LEVEL_MAX_UM) and the median fill in where trust is thin."""
     out = np.full(values.shape, float(np.median(values[trust])))
     for s in sorted({min(sigma_px * m, LEVEL_MAX_UM / grid_um) for m in (10, 3, 1)}, reverse=True):
         v, w = masked_smooth(values, trust, s)
@@ -338,7 +338,7 @@ def rim_decay(profiles: list[np.ndarray]) -> float:
 
 
 def brown_parts(grid: Grid, decay_um: float, typical: float | None = None):
-    """Slow trend (anchored on the deep tissue, scaled by support), rim, and rim strength per sector; sectors short of trusted tissue take `typical` (all when under half qualify) or the slide's median."""
+    """Slow trend, rim and rim strength per sector; a sector short of trusted tissue takes `typical` or the median."""
     logd, trust, depth, sector = grid.logs[2], grid.trust, grid.depth, grid.sector
     g = rim_shape(depth, decay_um)
     deep = deep_mask(grid)

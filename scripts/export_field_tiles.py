@@ -126,7 +126,8 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
             Image.fromarray(cut(int(y), int(x))).save(out / "tiles" / name)
             rows.append({
                 "tile": name, "slide": slide, "block": sidecar["serial_block"], "animal": sidecar["animal_id"],
-                "species": sidecar["species"], "dose_mg": sidecar.get("dose_mg_per_kg"), "row": i, "col": j, "y": int(y), "x": int(x), "level": level,
+                "species": sidecar["species"], "dose_mg": sidecar.get("dose_mg_per_kg"),
+                "row": i, "col": j, "y": int(y), "x": int(x), "level": level,
                 "size_px": size_px, "tissue": round(tissue, 4),
                 "necrosis": 0.0,  # unannotated; embed_tiles.py expects the field
             })

@@ -1,4 +1,4 @@
-"""Annotation polygons drawn on an overview, converted to per-tile coverage fractions through the recorded pixel sizes."""
+"""Overview annotation polygons as per-tile coverage fractions, through the recorded pixel sizes."""
 
 from __future__ import annotations
 

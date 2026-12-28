@@ -59,7 +59,7 @@ def block_means(values: np.ndarray, weight: np.ndarray, block: int) -> tuple[np.
 
 
 def on_working(a: np.ndarray, block: int, shape: tuple[int, int]) -> np.ndarray:
-    """A landscape-grid array on the working grid, each landscape pixel over its block; the dropped rim takes the last one."""
+    """A landscape-grid array on the working grid, each pixel over its block; the dropped rim takes the last one."""
     rows = np.minimum(np.arange(shape[0]) // block, a.shape[0] - 1)
     cols = np.minimum(np.arange(shape[1]) // block, a.shape[1] - 1)
     return a[np.ix_(rows, cols)]
@@ -79,7 +79,7 @@ class Landscape:
 
 
 def landscape(dab: np.ndarray, tissue: np.ndarray, inside: np.ndarray, um_per_px: float) -> Landscape:
-    """Peaks and valleys of the tissue-averaged DAB blurred to lobule scale, from working-grid DAB, tissue and outline."""
+    """Peaks and valleys of tissue-averaged DAB blurred to lobule scale, from working-grid DAB, tissue and outline."""
     block = max(1, round(LANDSCAPE_UM / um_per_px))
     px = um_per_px * block
     mean, share = block_means(dab, tissue, block)

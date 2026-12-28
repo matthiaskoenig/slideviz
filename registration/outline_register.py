@@ -88,7 +88,7 @@ def pyramid_level(path: Path, target: float) -> tuple[int, int]:
 
 
 def read_rgb(path: Path, downsample: float) -> np.ndarray:
-    """An RGB view of a slide shrunk by `downsample`, resized with pyvips' Lanczos 3 and gap 2."""
+    """An RGB view of a slide shrunk by `downsample`, resized with PIL's Lanczos filter and reducing gap 2."""
     from PIL import Image
 
     width, _ = full_size(path)
@@ -113,7 +113,7 @@ def pixel_um(path: Path) -> float:
 
 
 def shared_um(paths, edge_px: int) -> float:
-    """One pixel size in um for every slide in a pair: the largest slide's longest side over `edge_px`, never finer than a slide's own pixels."""
+    """One pixel size in um per pair: the longest slide side over `edge_px`, never finer than any slide's own pixels."""
     longest_um = max(max(full_size(p)) * pixel_um(p) for p in paths)
     return max(max(pixel_um(p) for p in paths), longest_um / edge_px)
 
@@ -244,7 +244,7 @@ def cropped(mask: np.ndarray) -> np.ndarray:
 
 
 def pose_from_piece(fixed_mask: np.ndarray, moving_mask: np.ndarray):
-    """The largest moving piece a fixed piece fits at MIN_DICE, upright beating mirrored, as (fixed piece, moving piece, angle, sweep Dice, matrix in mask pixels); None if none fits."""
+    """(fixed and moving piece, angle, Dice, matrix): the largest moving piece fitting upright at MIN_DICE, or None."""
     fixed_pieces = pieces(fixed_mask)
     for moving_piece in pieces(moving_mask):
         fits = [(best_rotation(cropped(piece), cropped(moving_piece)), piece)

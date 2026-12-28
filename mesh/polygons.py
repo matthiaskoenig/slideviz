@@ -1,7 +1,7 @@
-"""Masks to tagged polygons (polygons/1) for voxstrata's mesher: a mesh_inputs.npz field or section as areas and edges, um.
+"""Masks to tagged polygons (polygons/1) for voxstrata's mesher: a mesh_inputs.npz field or section as areas and
+edges, um.
 
-Example, on gpu1:
-    cd ~/Projects/slideviz && uv run python mesh/polygons.py \
+    uv run python mesh/polygons.py \
         --inputs <run>/inputs/<slide>_mesh_inputs.npz --tolerance-um 1 2 4 8 --out <run>/polygons
 
 Writes one polygons/1 GeoJSON per tolerance: the surviving and necrotic areas (variant follow; plain gives one
@@ -95,7 +95,8 @@ def tidy(cls: np.ndarray, min_px: int, origin_um: list[float], um: float) -> tup
     changed = []
     for region in regionprops(label(out != cls, connectivity=1)):
         before = cls[region.coords[:, 0], region.coords[:, 1]]
-        changed.append({"from": {NAMES[k]: int((before == k).sum()) for k in (SURVIVING, NECROTIC) if (before == k).any()},
+        changed.append({"from": {NAMES[k]: int((before == k).sum())
+                                 for k in (SURVIVING, NECROTIC) if (before == k).any()},
                         "to": NAMES[int(out[tuple(region.coords[0])])], "area_um2": round(region.area * um**2, 1),
                         "centre_um": to_um(*region.centroid, origin_um, um)})
     return out, changed
@@ -232,7 +233,8 @@ def main() -> None:
                                     "features": features(areas, chains)}))
         print(f"{path.name}: {json.dumps(checks)}", flush=True)
     moved = {name: sum(c["from"].get(name, 0) for c in changed) for name in ("surviving", "necrotic")}
-    print(f"tidy under {args.min_piece_um2:g} um2: {len(changed)} pieces, {sum(c['area_um2'] for c in changed):.0f} um2 "
+    print(f"tidy under {args.min_piece_um2:g} um2: {len(changed)} pieces, "
+          f"{sum(c['area_um2'] for c in changed):.0f} um2 "
           f"({moved['necrotic']} necrotic and {moved['surviving']} surviving px changed); "
           f"corner contacts joined: {joined} px", flush=True)
 
