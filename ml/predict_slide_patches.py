@@ -31,6 +31,7 @@ the frozen encoder once, its patch descriptions are rounded to half precision as
 on the CPU while the GPU embeds the next batch, and each pixel's map value is the mean of the scores of the tiles
 covering it. A training slide is scored by the head fitted without its animal, against that head's cutoff; a slide
 outside training (another animal or species) by the mean of every head's score, against the mean of their cutoffs.
+--animal names the training animal of a slide the training tiles list under another slide name.
 The descriptions are discarded after scoring. Each head used must first reproduce its stored
 training scores bit for bit. Tiles must match the training tiles in pixel size and edge in um within TILE_TOLERANCE.
 
@@ -307,6 +308,8 @@ def main() -> None:
     parser.add_argument("--embeddings", type=Path, default=None,
                         help="the training cache of heads whose record lists no caches; not needed otherwise")
     parser.add_argument("--tiles", type=Path, required=True, help="export_field_tiles.py --slide output, one slide")
+    parser.add_argument("--animal", default=None,
+                        help="the slide's training animal, for a slide the training tiles list under another name")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--batch", type=int, default=BATCH)
@@ -359,7 +362,12 @@ def main() -> None:
         if path.exists():
             raise SystemExit(f"{path} exists; give a new --out")
 
-    if caches is None:
+    if args.animal is not None:
+        if folder or args.animal not in names:
+            raise SystemExit(f"no head was fitted without {args.animal}")
+        animal, how = args.animal, "given"
+        found = [k for k, c in enumerate(caches or []) if animal in c["animals"]]
+    elif caches is None:
         animal, found, how = (None if folder else training_animal(train_meta, slide, names)), [], None
     else:
         animal, found, how = find_training(caches, slide, names, rows,
@@ -388,6 +396,8 @@ def main() -> None:
     elif how == "animal":
         head += (f"; the slide is in no cache, its tiles name {animal} at the dose heads.npz records, whose tiles are "
                  f"in cache {', '.join(str(k) for k in found)}")
+    elif how == "given":
+        head += "; the animal named by --animal"
     stain = None
     if reference:
         target, per_slide = read_reference(reference)

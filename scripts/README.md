@@ -18,7 +18,10 @@ The pipeline steps a reported result depends on; the last three rows prepare sce
 | `species_readout.py` | DAB readout of the species set on its H&E grid: stained share, GS zones, lobules and stain profiles |
 | `zonation_layers.py`, `zonation_profiles.py` | zonation landscape and lobule borders per DAB slide, then stain profiles along the lobule position |
 | `rat_readouts/` | rat readouts around the necrosis map's edge (red cells, HMGB1, CYP1A2): `rat_readout.py` per block, `counting_runs.py` and `summarise.py` over all, `area_depth.py` the depth of the necrotic areas, helpers `common.py` and `rat_rules.py` |
-| `steatosis_slides.py` | whole-slide fat of the species H&E, macro and micro on the measured liver, with focus floors |
+| `fat_patch_labels.py` | patch labels of the fat head and the micro-in-fat head from the labelled fields, their patch descriptions and the vessel patches added as not fat |
+| `fat_run.py` | fat and micro-in-fat maps of every H&E in a folder, by the heads fitted without the animal |
+| `steatosis_cutoffs.py` | the shared fat and micro cutoffs, chosen on the labelled fields with each animal held out |
+| `steatosis_slides.py` | whole-slide fat of the species H&E, macro and micro on the measured liver, with a focus flag |
 | `lobe_readout.py` | the final pre-necrosis call and pre-necrotic share of every Jena H&E lobe beside its necrotic share |
 | `lobe_liver_shares.py`, `lobe_stats.py` | liver-only positive and necrotic shares per H&E lobe from the checked lobe labels, then the lobe and animal tables, group tests, lobe effects and correlations |
 | `landmarks.py` | hand landmarks for registration error |
