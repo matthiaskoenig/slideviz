@@ -96,6 +96,7 @@ def main() -> None:
     args.out.mkdir(parents=True, exist_ok=True)
     manifest = json.loads((args.tiles / "manifest.json").read_text())
     rows = manifest["tiles"]
+    animals = manifest.get("animals") or list(dict.fromkeys(r["animal"] for r in rows))
 
     print(f"=== loading {MODEL} ===")
     encoder = timm.create_model(MODEL, pretrained=True, num_classes=0)  # drops the classifier
@@ -103,7 +104,7 @@ def main() -> None:
     config = timm.data.resolve_model_data_config(encoder)
     parameters = sum(p.numel() for p in encoder.parameters())
     print(f"  {parameters:,} parameters, input {INPUT_PX}px")
-    print(f"  {len(rows):,} tiles across {len(manifest['animals'])} animals")
+    print(f"  {len(rows):,} tiles across {len(animals)} animals")
 
     target, per_slide, reference_written = (None, {}, None)
     if args.stain_reference:
@@ -188,10 +189,8 @@ def main() -> None:
         "model_parameters": parameters,
         "embedding_dim": int(matrix.shape[1]),
         "n_tiles": int(matrix.shape[0]),
-        "animals": manifest["animals"],
-        "tiles_per_animal": {
-            a: sum(1 for r in rows if r["animal"] == a) for a in manifest["animals"]
-        },
+        "animals": animals,
+        "tiles_per_animal": {a: sum(1 for r in rows if r["animal"] == a) for a in animals},
         "label": manifest.get("label", "necrosis"),
         "label_is_fraction": manifest.get("label_is_fraction", True),
         "input_px": INPUT_PX,
