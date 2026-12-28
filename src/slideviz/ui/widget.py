@@ -153,10 +153,9 @@ ATTENTION_SHOWN_LOG2 = (-2.0, 2.0)  # a quarter to four times an even spread ove
 ATTENTION_OPACITY = 0.8
 
 # class maps beside the predictions, per H&E slide on one of its pyramid levels (classes: 0 clear, k in colour k):
-# suffix -> (what the layer shows, RGB per class); the fat map of the steatosis readout and the checked necrosis label
+# suffix -> (what the layer shows, RGB per class); the fat map of the steatosis readout and the GS zones
 CLASS_MAPS = {
     "_steatosis_view.npz": ("fat, blue macro, orange micro (transformer)", [(0, 114, 178), (230, 159, 0)]),
-    "_necrosis_label.npz": ("necrosis label (checked)", [(213, 94, 0)]),
     "_gs_zone.npz": ("GS central zone, lobule border (from GS)", [(0, 158, 115), (0, 0, 0)]),
 }
 CLASS_OPACITY = 0.42
