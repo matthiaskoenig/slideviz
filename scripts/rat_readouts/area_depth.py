@@ -1,6 +1,7 @@
 """Depth of the necrotic areas of a necrosis run: distance from an area's edge to its deepest point, per slide.
 
-    uv run --no-sync python scripts/rat_readouts/area_depth.py --calls <necrosis run>/calls --out <file.tsv>
+    uv run --no-sync python scripts/rat_readouts/area_depth.py --calls <necrosis run>/calls --out <file.tsv> \
+        [--workers 8]
 """
 
 from __future__ import annotations
@@ -8,12 +9,16 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
 import numpy as np
 from scipy.ndimage import distance_transform_edt, label, maximum
 
+from slideviz.resources import workers
+
 MIN_PX = 100  # smallest necrotic area of a slide that is measured, in map pixels
+SLIDE_GB = 96.0  # memory of one rat slide being measured
 
 
 def slide_depth(path: Path) -> dict | None:
@@ -42,8 +47,12 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--calls", type=Path, required=True, help="folder of <H&E stem>_necrosis.npz")
     parser.add_argument("--out", type=Path, required=True, help="table, one row per slide")
+    parser.add_argument("--workers", type=int, default=workers(gb_each=SLIDE_GB),
+                        help="slides measured at once (default: from the cores and free memory)")
     args = parser.parse_args()
-    rows = [row for path in sorted(args.calls.glob("*_necrosis.npz")) if (row := slide_depth(path))]
+    paths = sorted(args.calls.glob("*_necrosis.npz"))
+    with ProcessPoolExecutor(max(1, min(args.workers, len(paths)))) as pool:
+        rows = [row for row in pool.map(slide_depth, paths) if row]
     with args.out.open("w", newline="") as handle:
         writer = csv.DictWriter(handle, list(rows[0]), delimiter="\t", lineterminator="\n")
         writer.writeheader()
