@@ -3,7 +3,7 @@
     uv run slideviz-report <run folder>
 
 Reads slides.json and slides.tsv (step 1), registration/pipeline.json and each pair's outline overlap picture (step 2),
-necrosis/maps/ and necrosis/calls/necrosis_slides.json (step 3), readout/dab_readout.json (or cyp2e1_readout.json) and
+necrosis/maps/ and necrosis/calls/necrosis_slides.json (step 3), readout/dab_readout.json and
 its contact sheet (step 4), results.tsv and results.png (step 5) and view/ (step 6); a step without its files shows as
 not run, so a running or stopped run shows how far it got. Writes <run>/report.html and its pictures to <run>/report/:
 the overlap per registered pair and each H&E with the necrosis map, JPEG, made once per source file. Inline style and
@@ -244,7 +244,7 @@ def slides_part(run: Path, rows: list[dict], record: dict | None) -> tuple[str, 
 
 def registration_part(run: Path, ok: list[dict], jobs: list, order: list[str]) -> tuple[str, str, str]:
     """Step 2: status, details and the section."""
-    from slideviz.analysis.outline import GRADES, grade
+    from slideviz.analysis.outline import GRADES
     from slideviz.data.registration import block_references
 
     stains: dict[str, dict[str, str]] = {}
@@ -269,9 +269,7 @@ def registration_part(run: Path, ok: list[dict], jobs: list, order: list[str]) -
     for stem in expected:
         r = rows.get(stem)
         state = "not run" if r is None else "error" if "failed" in r else "done"
-        # rows without a grade are graded from their 4-place Dice
-        rank = (r.get("grade") or grade(r["outline_dice"])
-                if state == "done" and r.get("outline_dice") is not None else None)
+        rank = r["grade"] if state == "done" else None
         if state == "done" and rank is not None:
             ranks[rank] += 1
         cells.append([e(stem), e((r or {}).get("reference")), number((r or {}).get("angle_deg"), 2),
@@ -353,7 +351,7 @@ def necrosis_part(run: Path, ok: list[dict], jobs: list) -> tuple[str, str, str]
 
 def readout_part(run: Path) -> tuple[str, str, str]:
     """Step 4: status, details and the section."""
-    record = read_json(run / "readout" / "dab_readout.json") or read_json(run / "readout" / "cyp2e1_readout.json")
+    record = read_json(run / "readout" / "dab_readout.json")
     if record is None:
         log = run / "readout.log"
         if log.exists():
@@ -402,12 +400,12 @@ def view_part(run: Path) -> tuple[str, str, str]:
     links = [p for p in [*folder.iterdir(), *(folder / "predictions").glob("*")] if p.is_symlink()]
     outside = [p.name for p in links if not Path(os.path.realpath(p)).is_relative_to(MOUNTED)]
     if folder.is_relative_to(MOUNTED) and not outside:
-        body += ("<p class='note'>From a laptop that mounts gpu1's /data (the links in view/ are relative):</p>"
-                 f"<pre>mkdir -p ~/gpu1 &amp;&amp; sshfs gpu1:{MOUNTED} ~/gpu1\n"
-                 f"uv run slideviz-view --data ~/gpu1/{e(shlex.quote(str(folder.relative_to(MOUNTED))))}</pre>")
+        body += (f"<p class='note'>From another computer that mounts {MOUNTED} (the links in view/ are relative):</p>"
+                 f"<pre>mkdir -p &lt;mount&gt; &amp;&amp; sshfs &lt;host&gt;:{MOUNTED} &lt;mount&gt;\n"
+                 f"uv run slideviz-view --data &lt;mount&gt;/{e(shlex.quote(str(folder.relative_to(MOUNTED))))}</pre>")
     elif outside:
         body += (f"<p class='note'>{len(outside)} links in view/ lead outside {MOUNTED} (e.g. {e(outside[0])}), so a "
-                 f"laptop mounting {MOUNTED} alone does not see those slides.</p>")
+                 f"computer mounting {MOUNTED} alone does not see those slides.</p>")
     return "done", f"<code>{e(folder)}</code>", body
 
 
@@ -431,7 +429,7 @@ def write(run: Path) -> Path:
     jobs: list[tuple] = []
     notes: list[str] = []
     parts = {"slides": ("1. Slide list", *slides_part(run, rows, record)),
-             "registration": ("2. Registration", *registration_part(run, ok, jobs, record.get("reference", ["he"]))),
+             "registration": ("2. Registration", *registration_part(run, ok, jobs, record["reference"])),
              "necrosis": ("3. Necrosis map", *necrosis_part(run, ok, jobs)),
              "readout": ("4. Readout", *readout_part(run)),
              "results": ("5. Results", *results_part(run)),

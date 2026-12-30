@@ -65,7 +65,7 @@ class Rule:
     black_um: float = 0.0  # above 0: also each connected bit of black pixels coming this close to the tissue
 
 
-# the opening drops lines thinner than about 32 um (guess); black bits within one closing radius join
+# the opening (radius grey_open_um) drops lines thinner than about 32 um; black bits within one closing radius join
 STAIN_RULE = Rule(grey_open_um=16.0, black_um=25.0)
 
 
@@ -217,7 +217,7 @@ def _crumb_pieces(pieces: np.ndarray, parts: np.ndarray, um: float, min_um2: flo
 
 
 def piece_parts(tissue: np.ndarray, um: float, rule: Rule = Rule()) -> tuple[np.ndarray, np.ndarray, dict]:
-    """Piece ids 1..n with their crumbs, the same ids without the crumbs, and the areas (see piece_labels)."""
+    """Piece ids 1..n with their crumbs, the same ids without them, and the areas of pieces, crumbs and free crumbs."""
     from scipy import ndimage
     from skimage.morphology import closing, disk
 
@@ -250,12 +250,6 @@ def piece_parts(tissue: np.ndarray, um: float, rule: Rule = Rule()) -> tuple[np.
                 for k, a in enumerate(bit_areas, start=len(keep) + 1)]
     info = {"pieces": entries, "free_crumbs_mm2": float(free.sum() * mm2), "dropped_mm2": dropped / 1e6}
     return attached, pieces, info
-
-
-def piece_labels(tissue: np.ndarray, um: float, rule: Rule = Rule()) -> tuple[np.ndarray, dict]:
-    """Piece ids 1..n (crumbs carry their piece's id); areas of each piece and its crumbs, free crumbs, all crumbs."""
-    attached, _, info = piece_parts(tissue, um, rule)
-    return attached, info
 
 
 def level_frame(path: Path, level: int, shapes: list[tuple[int, ...]]) -> tuple[np.ndarray, tuple[int, int]]:

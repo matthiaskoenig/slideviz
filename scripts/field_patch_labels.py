@@ -6,22 +6,18 @@
         [--tile-um 75 --target-um-per-px 0.5 --tile-um-per-px 0.4421 --stride-um 15 --band-um 3]
 
 fields.tsv holds one row per field: field, slide (sidecar stem), level (0), r0_level, c0_level (the frame's top-left
-corner in level-0 px) and size_px, and optionally animal, which replaces the sidecar's animal_id (mouse sidecars give
-m1 at every dose); the export holds each field as the frame <field>.png, labelled with masks over
-every cell of the label in the frame. Tiles are cut by export_field_tiles.export_field, as the whole-slide map cuts
-them (--tile-um, --target-um-per-px, --tile-um-per-px as given there), every --stride-um, their edges inside the
-frame; each field's tiles go to tiles/<field>/. A patch of the encoder's 28 x 28 grid is labelled 1 when at least
-HALF of it lies in the label's masks, 0 when it lies wholly inside the frame, is at least HALF tissue (inside the
-slide's tissue outline) and its centre lies more than --band-um from every mask pixel, and -1 (left out) otherwise.
-Writes manifest.json for embed_tiles.py and labels/ for train_patch_head.py (patch_labels.npy, patch_tissue.npy,
-patch_inside.npy, patch_known.npy, patch_distance_um.npy, patch_labels_tiles.txt, patch_labels_meta.json).
+corner in level-0 px), size_px and optionally animal, which replaces the sidecar's animal_id (mouse sidecars give m1
+at every dose); the export holds each field as the frame <field>.png with masks over every cell of the label. Tiles
+are cut by export_field_tiles.export_field as the whole-slide map cuts them, every --stride-um, their edges inside the
+frame, into tiles/<field>/. A patch of the encoder's 28 x 28 grid is labelled 1 when at least HALF of it lies in the
+label's masks, 0 when it lies wholly inside the frame, is at least HALF tissue (inside the slide's tissue outline) and
+its centre lies more than --band-um from every mask pixel, and -1 (left out) otherwise. Writes manifest.json for
+embed_tiles.py and labels/ for train_patch_head.py (patch_labels.npy, patch_tissue.npy, patch_inside.npy,
+patch_known.npy, patch_distance_um.npy, patch_labels_tiles.txt, patch_labels_meta.json).
 
---necrosis-label also reads that label's masks and writes patch_classes.npy: 2 when at least HALF of the patch is
-tissue inside its masks, else 1 when at least HALF is tissue inside --label's masks, 0 when the patch lies wholly
-inside the frame, is at least HALF tissue and its centre lies more than --band-um from every mask pixel of both
-labels, -1 otherwise; with the shares and patch_distance_any_um.npy beside it. --lumen counts vessel lumina
-(necrosis_lumen.py's rule on the whole slide) out of the tissue. --label-wins takes --label's masks out of the
---necrosis-label masks first, so a pixel painted with both counts as --label. Without these the files are as before.
+--necrosis-label also writes patch_classes.npy: 2 when at least HALF of the patch is tissue inside that label's masks,
+else 1 when at least HALF is tissue inside --label's masks, 0 and -1 as above with the band around both labels' masks;
+the shares and patch_distance_any_um.npy go beside it.
 """
 
 from __future__ import annotations

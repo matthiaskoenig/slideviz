@@ -38,6 +38,7 @@ def synthetic() -> tuple[zonation.Landscape, np.ndarray, np.ndarray]:
 
 
 def test_lumen_classes() -> None:
+    """Holes by a valley are class 1, by a peak class 2, beside both or neither class 3; tissue is 0."""
     land, tissue, inside = synthetic()
     port = zonation.portality(land, tissue, inside)
     assert port.lumen_class.dtype == np.uint8
@@ -50,6 +51,7 @@ def test_lumen_classes() -> None:
 
 
 def test_position_saved(tmp_path: Path) -> None:
+    """save_layers stores the position (NaN outside the outline), the lumen classes, the working grid and extras."""
     land, tissue, inside = synthetic()
     inside[:, :10] = False  # outside the outline
     port = zonation.portality(land, tissue, inside)

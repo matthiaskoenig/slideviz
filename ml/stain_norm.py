@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 from skimage.color import lab2rgb, rgb2lab
 
-SAMPLE = 200  # tiles per slide, as stain_stats.py sampled each mouse slide
+SAMPLE = 200  # tiles per slide, as stain_stats.py samples
 SEED = 0
 
 

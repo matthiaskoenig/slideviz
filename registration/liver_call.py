@@ -1,93 +1,18 @@
 """Call each stain piece liver by where it lands on its reference's liver under the accepted registration, or by shape.
 
-Every sidecar copy in --slides that carries `registration` is a stain slide; its reference is the slide the
-registration names, and the reference's liver mask (<reference>_liver.npz, slideviz.analysis.pieces) comes from
---masks. The stain's pieces follow pieces.STAIN_RULE (the shared piece rule, plus tissue darker than the glass and
-black bits joined to tissue) on its level nearest 8 um; crumbs carry their piece's id, free crumbs lie in no piece and
-stay out of the liver. Widths, lengths and dark shares are measured on each piece without its attached crumbs.
-Reference pieces called unmatched (no checked call) are left out of the reference before step 1, like pieces outside
-its region (glass for the landing, no shape candidate).
+Every sidecar copy in --slides that carries `registration` is a stain slide; its reference's liver mask
+(<reference>_liver.npz, slideviz.analysis.pieces) comes from --masks. The stain's pieces follow pieces.STAIN_RULE on
+its level nearest 8 um. The rules run in order: pieces thinner than THIN_UM are not liver; each piece lands on the
+reference through the sidecar's matrix, without the non-rigid field, and is liver with ON_LIVER or more on reference
+liver, not liver with ON_OTHER or more on other reference tissue; undecided pieces are matched upright by shape to
+reference pieces (MATCH_DICE); second sections of one reference piece leave the liver; pieces landing on liver and on
+other tissue are split; small undecided pieces take the call of the nearest decided piece within NEAR_UM; --within
+cuts the liver to the slide's region; --decisions (tab-separated: slide, piece, call, note) set whole pieces last.
 
-0. Lines: a piece narrower than THIN_UM (no pixel farther than THIN_UM / 2 from its edge: scanner stripes, glass
-   edges) is not liver.
-1. Landing: the reference mask is looked up under each stain mask pixel through the sidecar's matrix, without the
-   non-rigid field, each mask placed in its slide's level-0 frame (a crop's cut level through its parent's level);
-   per piece the shares on reference liver, on reference tissue that is not liver, on glass and off the reference's
-   grid, each of the piece's own pixels.
-2. Overlap: liver with ON_LIVER or more on liver, not liver with ON_OTHER or more on other tissue; a piece with both
-   shares at MIXED or more is flagged mixed and called by the larger share. A liver piece claims the reference liver
-   piece it lands on most; a claimant of SECTION_SHARE or more of that piece's area holds it. A piece the overlap
-   leaves undecided and landing under MIXED on reference liver is not liver when DARK_SHARE or more of its pixels are
-   print (below), or when it is narrower than LINE_UM and at least LINE_RATIO times as long as
-   wide (glass edges, fibres; length: the larger of its largest Feret diameter and its area over its width).
-3. Shape: undecided pieces of SMALL_MM2 or more, and pairs of them closer than UNION_UM, against every reference piece
-   and every pair of reference pieces of one kind closer than UNION_UM, at SHAPE_UM per px, upright only (the upright
-   part of outline.best_rotation: Dice after matching centroids, on a canvas that keeps every turned pixel). A unit
-   landing MIXED or more on reference tissue that is not liver takes no liver candidate, and one landing MIXED or more
-   on reference liver no candidate that is not liver (shares pooled over a pair). One to one, best Dice first, never
-   onto a held reference piece: a match of MATCH_DICE or more that beats the stain unit's best candidate of the other
-   kind by MATCH_MARGIN gives the candidate's kind.
-4. Second sections: stain units claiming one reference liver piece, each of at least SECTION_SHARE of its area: decided
-   by overlap or by a shape match to that piece alone, or open (a large piece still undecided whose best shape
-   candidate is that piece, at any Dice). With one decided claimant or more, all become or stay liver when their union
-   fits the piece better than the best one alone; otherwise every decided claimant the best decided one beats by
-   MATCH_MARGIN is named "second section" and left out of the liver, and so is every open one fitting no better than
-   the best, unless it lands MIXED or more on reference tissue or an unclaimed reference liver piece could take it by
-   area (it stays open); a decided claimant within the margin keeps its call and goes on the sheet as "second section
-   unclear".
-5. Split: a piece called liver by overlap, with SPLIT_ON or more of it landing on reference tissue, is split pixel by
-   pixel in two cases: it lands SPLIT_SHARE or more on reference liver and SPLIT_SHARE or more on reference tissue
-   that is not liver, or SPLIT_MIN_MM2 or more of it lands on the part that is not liver of a reference liver piece.
-   Its liver part is the pixels landing on reference liver; glass and off-grid pixels take the class of the piece's
-   nearest pixel landing on reference tissue. Parts under SPLIT_MIN_MM2, then parts narrower than SPLIT_WIDTH_UM (twice
-   the largest distance from their edge), join the other class; a piece left with one class is not split, and so is a
-   piece whose removed pixels land under SPLIT_EVIDENCE on reference tissue that is not liver. A split piece keeps its
-   call for steps 4 and 6 and is "mixed" at the end.
-6. Partial landing and small pieces: an undecided piece landing MIXED or more on reference liver and under MIXED on
-   reference tissue that is not liver, and no line by the measure of step 2, is liver ("partial landing"). An
-   undecided piece under SMALL_MM2 landing MIXED or more on reference tissue that is not liver is not liver; one of
-   CARD_MM2 or more landing ON_GLASS or more on glass or off the grid is "unmatched" (the nearest decided piece's call
-   as its proposal); the others take the call of the nearest decided piece (no line or print, no small piece on other
-   tissue; the class of the nearest part of a split piece) within NEAR_UM (edge to edge). Pieces still undecided are
-   "unmatched" and stay out of the liver. A thin, dark or line piece of CARD_MM2 or more within NEAR_UM of the slide's
-   liver is "unmatched" instead of not liver; an unmatched piece with DARK_SHARE or more black pixels (brown or not)
-   and no liver within NEAR_UM is not liver ("dark").
-7. Region (--within): the liver is cut to the slide's region (<stem>_region.npz, e.g. a Jena lobe's own part of its
-   box). Pieces with at most 1 - REGION_CALL of their pixels in the region keep an overlap call, are not liver
-   otherwise, and take no part in steps 3 to 6. The reference's pieces with at most 1 - REGION_CALL of their pixels
-   in the reference's own region are left out of the reference before step 1 (glass for the landing, no shape
-   candidate). Hand decisions (--decisions, tab-separated, columns slide, piece, call, note) set the calls of whole
-   pieces last; the region still cuts a piece called liver by hand.
-8. Reference check: in every reference liver piece of SMALL_MM2 or more (own region, called), blue parts (blue minus
-   red, averaged over tissue pixels darker than GLASS_GREY with a Gaussian of BLUE_UM width, BLUE or more 8-bit levels
-   above the piece's median, opened by BLUE_OPEN_UM: haematoxylin-rich tissue on H&E such as gut mucosa or lymph
-   nodes, tissue without stain on IHC) and opaque print parts (print closed by the rule's closing radius, DARK_SHARE
-   or more print, median brightest channel at most OPAQUE), each of CARD_MM2 or more, are flagged: the reference call
-   stands, each flag is a sheet row with its outline, and each stain piece lists its liver landing on flagged parts.
-
-Print pixels are black by the piece rule (brightest channel at most BLACK) and not brown (red under blue plus BROWN):
-label print, ink and foreign material, not stain that overstains liver.
-
-Sheet (sheet.tsv, one row per piece or part of CARD_MM2 or more, its area with its attached crumbs): every removal
-from the liver by a rule other than landing on reference tissue that is not liver (thin, line and dark pieces beside
-the liver, unmatched pieces, second sections, not liver by shape, split parts leaving the liver by their nearest
-tissue or by size, region cuts landing on the reference's own liver), pieces called not liver with CARD_MM2 or more
-landing on reference liver, liver pieces kept whole with CARD_MM2 or more on reference tissue that is not liver,
-opaque print parts left in the liver, second sections unclear, flagged reference parts and slides without liver.
-Smaller pieces follow the rules above without a row; liver_call.json counts them (`left_out_small`: pieces under
-CARD_MM2 out of the liver by a rule other than landing; free crumbs; region cuts landing on the reference's own liver).
-
-Writes into --out: masks/<stem>_liver.npz (pieces.write_liver; per piece its shares, how it was decided, the matched
-reference piece or pieces and the Dice), liver_call.tsv (one row per stain piece; area_mm2 without and
-area_with_crumbs_mm2 with its attached crumbs), matches.tsv (stain piece or pieces to reference piece or pieces),
-sheet.tsv, with --sheets sheets/<block>.png (the reference and every stain at SHEET_UM per px, pieces filled
-see-through by call, flagged parts and opaque print parts outlined, Okabe-Ito, every piece numbered), and
-liver_call.json (inputs with sha256, code, settings, per-slide rows, skipped and failed slides, times; per slide the
-in-place liver Dice under the matrix). A stain whose reference has no mask or no sidecar, or with --within no region
-of its own or of its reference, is listed and skipped; an existing mask file stops that slide; a --decisions row
-naming a piece the slide lacks stops that slide. Tables of a repeated run into one folder carry its start time. Exit
-status 1 when a slide or a reference check failed, stopped on an existing mask file or lacks its slide file, or when
-no slide was called.
+Writes into --out: masks/<stem>_liver.npz, liver_call.tsv (one row per stain piece), matches.tsv, sheet.tsv (removals
+and flags to check, pieces of CARD_MM2 or more), with --sheets sheets/<block>.png, and liver_call.json (inputs with
+sha256, settings, per-slide rows, skipped and failed slides). An existing mask file stops that slide. Exit status 1
+when a slide or a reference check failed or stopped, or when no slide was called.
 
 Runs in the slideviz venv from the repo root (the variables before nice):
 

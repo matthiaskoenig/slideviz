@@ -27,8 +27,7 @@ N = 120
 
 
 def write_inputs(path: Path, margin: int) -> None:
-    """A 120 x 120 um field (1 um/px): tissue with `margin` px of outside, a portal lumen, a central lumen at the
-    border of a necrotic patch, and a round tear."""
+    """A 120 x 120 um field at 1 um/px: tissue, `margin` px outside, two lumina, a necrotic patch and a tear."""
     tissue = np.zeros((N, N), bool)
     tissue[margin:N - margin, margin:N - margin] = True
     lumen = np.zeros((N, N), bool)
@@ -47,6 +46,7 @@ def write_inputs(path: Path, margin: int) -> None:
 
 
 def run_polygons(tmp_path: Path, variant: str, margin: int, tolerance: float = 1.0) -> dict:
+    """Run polygons.py on the synthetic field; the written GeoJSON's path and content."""
     inputs = tmp_path / "inputs.npz"
     write_inputs(inputs, margin)
     out = tmp_path / f"out_{variant}_{margin}"
@@ -62,10 +62,12 @@ def run_polygons(tmp_path: Path, variant: str, margin: int, tolerance: float = 1
 
 
 def segments(coords: list) -> set[tuple]:
+    """The segments of a coordinate chain, each as a sorted pair of points."""
     return {(min(a, b), max(a, b)) for a, b in pairwise([tuple(c) for c in coords])}
 
 
 def rings(geometry: dict) -> list[list]:
+    """Every ring of a Polygon or MultiPolygon geometry."""
     parts = [geometry["coordinates"]] if geometry["type"] == "Polygon" else geometry["coordinates"]
     return [ring for part in parts for ring in part]
 
@@ -73,6 +75,7 @@ def rings(geometry: dict) -> list[list]:
 @pytest.mark.parametrize("variant", ["follow", "plain"])
 @pytest.mark.parametrize("margin", [0, 6])
 def test_polygons_1_is_exact(tmp_path: Path, variant: str, margin: int) -> None:
+    """The output is valid polygons/1, and its edge chains hold every ring segment of the areas exactly once."""
     doc = run_polygons(tmp_path, variant, margin)["doc"]
     jsonschema.validate(doc, SCHEMA)
     assert doc["version"] == "polygons/1"
@@ -95,7 +98,8 @@ def test_polygons_1_is_exact(tmp_path: Path, variant: str, margin: int) -> None:
     chained = []
     for f in doc["features"]:
         if f["properties"]["kind"] == "edge":
-            lines = [f["geometry"]["coordinates"]] if f["geometry"]["type"] == "LineString" else f["geometry"]["coordinates"]
+            geometry = f["geometry"]
+            lines = [geometry["coordinates"]] if geometry["type"] == "LineString" else geometry["coordinates"]
             chained += [s for line in lines for s in segments(line)]
     assert sorted(chained) == sorted(count) and len(chained) == len(set(chained))
 
@@ -104,6 +108,7 @@ def test_polygons_1_is_exact(tmp_path: Path, variant: str, margin: int) -> None:
 @pytest.mark.parametrize("variant", ["follow", "plain"])
 @pytest.mark.parametrize("margin", [0, 6])
 def test_voxstrata_accepts_the_polygons(tmp_path: Path, variant: str, margin: int) -> None:
+    """The voxstrata mesher turns a scene of the polygons into over 100 triangles, every angle above 20 degrees."""
     import write_scene
     from slide_store import make_slides
 

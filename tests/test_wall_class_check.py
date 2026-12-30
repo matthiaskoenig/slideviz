@@ -33,6 +33,7 @@ LUMINA = [
 
 
 def rasters() -> tuple[np.ndarray, np.ndarray]:
+    """The lumen class raster of LUMINA and the necrotic disc without its lumina."""
     lumen_class = np.zeros(SHAPE, np.uint8)
     for cls, r, c in LUMINA:
         lumen_class[r:r + 3, c:c + 3] = cls
@@ -42,6 +43,7 @@ def rasters() -> tuple[np.ndarray, np.ndarray]:
 
 
 def test_counts_by_class_near_necrosis() -> None:
+    """Lumina by class in all and within 50 um of the necrosis, with the portal to central ratio and share."""
     lumen_class, necrotic = rasters()
     counts = wall_class_check.count_lumina(lumen_class, necrotic, UM, radius_um=50.0)
     assert counts["lumina"] == {"portal": 3, "central": 3, "other": 2}
@@ -51,12 +53,14 @@ def test_counts_by_class_near_necrosis() -> None:
 
 
 def test_radius_bounds_the_near_lumina() -> None:
+    """A 35 um radius leaves out the lumen 44 um from the necrosis."""
     lumen_class, necrotic = rasters()
     counts = wall_class_check.count_lumina(lumen_class, necrotic, UM, radius_um=35.0)
     assert counts["near_necrosis"] == {"portal": 1, "central": 2, "other": 0}
 
 
 def test_no_necrosis_no_near_lumina() -> None:
+    """Without necrosis no lumen is near it, and the near portal share is None."""
     lumen_class, necrotic = rasters()
     counts = wall_class_check.count_lumina(lumen_class, np.zeros_like(necrotic), UM)
     assert counts["near_necrosis"] == {"portal": 0, "central": 0, "other": 0}
@@ -64,7 +68,9 @@ def test_no_necrosis_no_near_lumina() -> None:
 
 
 def test_gate_against_controls() -> None:
+    """Each dosed animal's ratio and near portal share are judged against the controls."""
     def row(animal: str, portal: int, central: int, near_portal: int, near: int) -> dict:
+        """A table row of one animal from its lumen counts."""
         return {"animal": animal, "portal_central_ratio": portal / central,
                 "near_portal_share": near_portal / near if near else None}
 

@@ -22,6 +22,7 @@ def calls(origin_um: float) -> tuple[np.ndarray, dict]:
 
 @pytest.mark.parametrize("origin_um", [0.0, FAR_UM])
 def test_aligned_origin(origin_um: float) -> None:
+    """A grid of 4 call pixels on an aligned origin, near the frame's origin or far from it, keeps the necrotic half."""
     data, meta = calls(origin_um)
     necrotic, measured = calls_on_grid(data, meta, 4 * CALL_UM, (origin_um, origin_um), slice(1, 9), slice(1, 9))
     assert measured.all()
@@ -39,6 +40,7 @@ def test_misaligned_origin_rejected(origin_um: float, offset_px: float) -> None:
 
 
 def test_grid_not_a_pyramid_level_rejected() -> None:
+    """A grid pixel size that is no pyramid level of the calls is an error."""
     data, meta = calls(0.0)
     with pytest.raises(ValueError, match="the grid's pixel size"):
         calls_on_grid(data, meta, 3.5 * CALL_UM, (0.0, 0.0), slice(0, 8), slice(0, 8))

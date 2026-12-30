@@ -64,7 +64,7 @@ class TileSet(Dataset):
         row = self.rows[i]
         image = Image.open(self.tile_dir / "tiles" / row["tile"]).convert("RGB")
         if self.target is not None:
-            # in memory, so one tile set on disk serves both the raw and matched runs
+            # matched in memory; the tiles on disk stay raw
             matched = normalise(np.asarray(image), self.per_slide[row["slide"]], self.target)
             image = Image.fromarray(matched)
         return self.transform(image), i
@@ -179,7 +179,7 @@ def main() -> None:
     # a fraction; the training stage sets the threshold
     np.save(args.out / "necrosis.npy", np.array([r["necrosis"] for r in rows], dtype=np.float32))
     np.save(args.out / "tissue.npy", np.array([r["tissue"] for r in rows], dtype=np.float32))
-    # the split is by animal, so the animal has to survive into the cache
+    # animal per tile, for the split by animal
     (args.out / "animals.txt").write_text("\n".join(r["animal"] for r in rows) + "\n")
     (args.out / "tiles.txt").write_text("\n".join(r["tile"] for r in rows) + "\n")
 

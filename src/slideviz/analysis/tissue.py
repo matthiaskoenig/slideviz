@@ -17,8 +17,7 @@ from slideviz.io.reader import open_slide
 
 log = logging.getLogger(__name__)
 
-# Work on a level near this edge length: big enough to resolve the tissue
-# border, small enough to hold in memory and threshold in well under a second.
+# pick_level takes the level whose longest edge is closest to this, in px
 TARGET_EDGE_PX = 600
 
 CLOSING_RADIUS = 3  # bridges the gaps torn sections leave along their edge

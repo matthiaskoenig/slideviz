@@ -35,16 +35,12 @@ CLASSES = {"portal": PORTAL_LUMEN, "central": CENTRAL_LUMEN, "other": OTHER_LUME
 
 
 def by_class(classes: np.ndarray) -> dict[str, int]:
+    """Number of lumina per class name."""
     return {name: int((classes == value).sum()) for name, value in CLASSES.items()}
 
 
 def count_lumina(lumen_class: np.ndarray, necrotic: np.ndarray, um: float, radius_um: float = RADIUS_UM) -> dict:
-    """Lumina by class, the portal/central ratio, and the lumina within radius_um of a necrotic pixel by class.
-
-    A lumen is a connected piece (4-neighbours, as zonation.portality labels them) of lumen_class > 0, of the class
-    most of its pixels carry; it is at the necrosis when one of its pixel centres lies within radius_um of a necrotic
-    pixel centre (or on one).
-    """
+    """Lumina by class, the portal/central ratio, and the lumina within radius_um of a necrotic pixel by class."""
     pieces, n = label(lumen_class > 0)
     flat = pieces.ravel()
     votes = np.zeros((n + 1, max(CLASSES.values()) + 1), np.int64)
@@ -69,11 +65,7 @@ def count_lumina(lumen_class: np.ndarray, necrotic: np.ndarray, um: float, radiu
 
 
 def gate(rows: list[dict]) -> dict | None:
-    """The verdict per dosed slide against the controls' portal/central ratios; None without controls.
-
-    The ratio is read one-sided: a central vein flipped to portal raises it, so a dosed slide fails above the
-    controls' highest ratio only. ratio_in_range reports the two-sided reading of the spec beside it.
-    """
+    """The verdict per dosed slide against the controls' portal/central ratios; None without controls."""
     controls = [row for row in rows if row["animal"].startswith(CONTROL_DOSE)]
     ratios = [row["portal_central_ratio"] for row in controls if row["portal_central_ratio"] is not None]
     if not ratios:
@@ -96,6 +88,7 @@ def gate(rows: list[dict]) -> dict | None:
 
 
 def one_file(directory: Path, pattern: str) -> Path:
+    """The one file in directory matching pattern; exits on none or several."""
     found = sorted(directory.glob(pattern))
     if len(found) != 1:
         raise SystemExit(f"expected one {pattern} in {directory}, found {[p.name for p in found]}")
@@ -110,7 +103,7 @@ def check(animal: str, lobules_dir: Path, predictions: Path, radius_um: float) -
             raise SystemExit(f"{lobules} has no lumen_class; rebuild it with scripts/zonation_layers.py")
         classes, reference = stored["lumen_class"], str(stored["reference"])
         um, origin = float(stored["working_um_per_px"]), tuple(stored["working_origin_um"])
-    # the call map named by its H&E slide, as necrosis_slides.py writes it (the older runs named it by animal)
+    # the call map named by its H&E slide, as necrosis_slides.py writes it
     necrosis = predictions / f"{reference}_necrosis.npz"
     if not necrosis.exists():
         raise SystemExit(f"the necrosis call map is missing: {necrosis}")
@@ -126,6 +119,7 @@ def check(animal: str, lobules_dir: Path, predictions: Path, radius_um: float) -
 
 
 def number(value: float | None, digits: int = 2) -> str:
+    """The value with `digits` decimals, '-' for None."""
     return "-" if value is None else f"{value:.{digits}f}"
 
 

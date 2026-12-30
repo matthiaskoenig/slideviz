@@ -7,20 +7,15 @@
 Maps are predict_slide_patches.py output of the fat head and the micro-in-fat head, <slide>_patch_slide.npz; every
 slide with a fat map is read. Calls on the map grid: fat where the fat mean reaches the fat cutoff, micro inside fat
 where the micro-in-fat mean reaches the micro cutoff, macro the rest; the cutoffs are the shared pair of --cutoffs.
-Measured liver: covered by a tile, inside the liver mask (slideviz.analysis.pieces), lumen
-(necrosis_lumen.slide_lumen) out unless called fat. Percentages are of the measured liver, per slide (region all) and
-per liver piece.
-Focus flag: the sharpness of a window is the variance of the 4-neighbour Laplacian of the mean-grey image over liver
-pixels whose darkest RGB channel is under WHITE. The floor of a group is FOCUS_SHARE of the median sharpness of its
-field images in --gold. Level-0 windows of WINDOW_UM on a grid from level-0 (0, 0); a window is read where the liver
-mask covers LIVER_SHARE of it and non-white liver NONWHITE_SHARE; it is blurred where its sharpness is under the
-group's floor. Windows touching liver that were not read take the flag of the nearest read window; a liver piece with
-more than PIECE_SHARE of its read windows blurred is blurred whole. Blurred liver stays in every percentage
-(in_focus_pct and fat_pct_blurred report it).
+Measured liver: covered by a tile, inside the liver mask (slideviz.analysis.pieces), lumen (necrosis_lumen.slide_lumen)
+out unless called fat. Percentages are of the measured liver, per slide (region all) and per liver piece.
+Focus flag: a level-0 window of WINDOW_UM is blurred where its sharpness (Laplacian variance) is under the group's
+floor, FOCUS_SHARE of the median sharpness of its field images in --gold. Liver windows not read take the flag of the
+nearest read window; a liver piece with more than PIECE_SHARE of its read windows blurred is blurred whole. Blurred
+liver stays in every percentage (in_focus_pct and fat_pct_blurred report it).
 Writes per slide <slide>_steatosis.npz (classes on the map grid, focus and sharpness on the window grid) and
-<slide>_steatosis_view.npz (classes on the H&E level the viewer shows a call on, each pixel by the majority of its
-block), and steatosis_slides.tsv and steatosis_slides.json. A slide that fails is named in failed.json; the others
-are written and the run exits non-zero.
+<slide>_steatosis_view.npz (classes on the viewer's H&E level, each pixel by the majority of its block), and
+steatosis_slides.tsv and steatosis_slides.json; a failed slide is named in failed.json and the run exits non-zero.
 """
 
 from __future__ import annotations
@@ -76,7 +71,7 @@ COLUMNS = ("slide", "animal_id", "case", "species", "group", "region", "liver_mm
 
 
 def group_of(car: dict) -> str:
-    """Group name from the sidecar: species and normal, 2 wk, 4 wk or steatotic (droplets.py)."""
+    """Group name from the sidecar: species and normal, 2 wk, 4 wk or steatotic."""
     if car.get("condition") != "steatosis":
         return f"{car['species']} normal"
     if car["species"] in ("mouse", "rat"):
@@ -114,7 +109,7 @@ def pct(part: float, whole: float) -> float | str:
 
 
 def laplacian(rgb: np.ndarray) -> np.ndarray:
-    """4-neighbour Laplacian of the mean-grey image on the interior pixels (gold_fields.py sharpness)."""
+    """4-neighbour Laplacian of the mean-grey image on the interior pixels."""
     g = rgb[..., :3].astype(np.float32).mean(-1)
     return g[1:-1, :-2] + g[1:-1, 2:] + g[:-2, 1:-1] + g[2:, 1:-1] - 4 * g[1:-1, 1:-1]
 
@@ -319,7 +314,7 @@ def one_slide(job: dict) -> dict:
     while index + 1 < len(shapes) and shapes[index][0] * shapes[index][1] > CALL_SHOWN_MAX_PX:
         index += 1
     shown = classes_on_level(classes, top, left, pyramid_factor(level.shape[1], shapes[index][1]), shapes[index])
-    view_meta = {"source": f"{name}_steatosis.npz", "level": index, "level_shape": shapes[index],
+    view_meta = {"slide": name, "source": f"{name}_steatosis.npz", "level": index, "level_shape": shapes[index],
                  "written": datetime.now(UTC).isoformat(timespec="seconds"), "code": job["code"],
                  "classes": {"0": "clear (no fat, not measured, outside)", "1": "macro", "2": "micro"}}
     np.savez_compressed(out / f"{name}_steatosis_view.npz", classes=shown,

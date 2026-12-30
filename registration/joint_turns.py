@@ -14,10 +14,6 @@ fit onto the reference, best first, which decides which of two candidates closer
 combination replaces the stored one when J rises by more than MARGIN; a pick within KEEP_DEG of the stored angle keeps
 the stored angle.
 
-A block with one stain keeps its angle: no pair term, and the stored angle scores the curve's maximum. Angles are the
-stored full-resolution matrix's: atan2(m10, m00) on x/y with y down, degrees in (-180, 180], positive clockwise on
-screen; the sweep turns (row, col) masks, so matrix angle = minus sweep angle.
-
 registration/pipeline.py calls run_block on each block after its rigid step and refits the turned stains. Run alone,
 this file reads a finished rigid run and changes none of its files; writes <out>/<block>.json, <out>/<block>.npz
 (curves) and <out>/joint.tsv, <out> by default <run>/joint. Runs in the slideviz venv:

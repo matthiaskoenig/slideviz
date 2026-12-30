@@ -4,21 +4,18 @@
         [mined=<mined.npz>] [copies=3] [per_tile=16] [file=patch_classes.npy] [gate=<head_scores.py output>] \
         [--cache jena ...] --out <dir> --workers 40
 
-The encoder describes every 2.7 um patch of a tile (patches.npy); the head is train_necrosis.py's logistic
-regression fitted on those descriptions with each cache's labels (patch_labels.py or
-field_patch_labels.py output), one call per patch. A cache is a study key, its descriptions and its labels; an animal
-name belongs to one study and is held out of every cache at once. Each animal's head is fitted on all other animals,
-its cutoff chosen on those by the tile head's rule (each one left out in turn, lowest mean area error, an animal's
-error being the mean over the caches that hold it). With --cutoff-from others, each animal's cutoff is the one with
-the lowest mean area error over the other animals, each scored by the head fitted without it, for a label carried by
-fewer than three animals; those heads saw the animal, so its own results carry that leak. Training uses a fixed
-random sample of per_tile tissue patches per tile, drawn per cache in --cache order, each from a fresh seed; a cache's
-mined patches (mined.npz: tile, patch, animal, all labelled 0) follow its random rows until each appears copies times,
-train every head not held out on their animal and stay out of the area errors. Then every patch of every training
-tile is scored by the head fitted without its animal. file= names the labels folder's file that holds the labels
-(values -1, 0, 1). gate= names another head's scores on the cache's tiles (head_scores.py): a patch that head calls is
-never called by this one, in the cutoff's area errors and in the metrics; the stored scores stay as fitted. heads.npz
-holds each animal's dose where the tile manifests give one.
+The head is train_necrosis.py's logistic regression fitted on the descriptions of every 2.7 um patch of a tile
+(patches.npy), one call per patch, with each cache's labels (patch_labels.py or field_patch_labels.py output; file=
+names the labels file, values -1, 0, 1). A cache is a study key, its descriptions and its labels; an animal belongs
+to one study and is held out of every cache at once. Each animal's head is fitted on all other animals and its cutoff
+chosen on those by the tile head's rule (each left out in turn, lowest mean area error over the caches holding it).
+With --cutoff-from others, for labels on fewer than three animals, the cutoff is chosen on the other animals, each
+scored by the head fitted without it; those heads saw the animal. Training uses per_tile random tissue patches per
+tile, drawn per cache from a fresh seed; mined patches (mined.npz: tile, patch, animal, all labelled 0) are added
+until each appears copies times, train every head not holding out their animal and stay out of the area errors.
+Every patch of every training tile is then scored by the head fitted without its animal. gate= names another head's
+scores (head_scores.py): a patch it calls is never called by this head in the area errors and metrics; the stored
+scores stay as fitted. heads.npz holds each animal's dose where the tile manifests give one.
 """
 
 from __future__ import annotations
@@ -156,14 +153,14 @@ def median_um(cache: dict) -> float:
     return float(np.median(list(cache["label_meta"]["geometry"]["um_per_px"].values())))
 
 
-def check_together(caches: list[dict], same_label: bool = True) -> dict[str, str]:
+def check_together(caches: list[dict]) -> dict[str, str]:
     """Stop on caches that cannot train one head; return each animal's study, caches and meta order, first kept."""
     first = caches[0]
     label = first["label_meta"].get("label", "necrosis")
     for c in caches[1:]:
         if described(c) != described(first):
             raise SystemExit(f"{c['embeddings']} was described unlike {first['embeddings']}")
-        if same_label and c["label_meta"].get("label", "necrosis") != label:
+        if c["label_meta"].get("label", "necrosis") != label:
             raise SystemExit(f"{c['labels_dir']} labels {c['label_meta'].get('label', 'necrosis')}, not {label}")
         if (c["label_meta"]["geometry"]["size_px"] != first["label_meta"]["geometry"]["size_px"]
                 or abs(median_um(c) / median_um(first) - 1) > PIXEL_TOLERANCE):

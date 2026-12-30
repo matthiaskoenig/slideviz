@@ -3,6 +3,11 @@
 The areas' rings are the only source of coordinates. Each ring segment is classified (between two areas, on the
 square's sides, around a vessel, the section's edge) and the segments of one tag are joined to chains, so a chain
 repeats the very same vertices as the rings it lies on, which voxstrata's mesher requires (no snapping).
+
+A segment of two areas is necrosis_border, one on the square's sides field_cut, one around a hole or beside a lumen a
+wall, else section_edge. Segments match by their exact coordinates, so the areas must share their borders vertex for
+vertex. A connected chain of walls is portal_wall or central_wall by the majority of the portal and central lumen
+pixels near its edge midpoints, each pixel counted once; a tie or no classified pixel leaves vessel_wall.
 """
 
 from __future__ import annotations
@@ -46,10 +51,7 @@ def lumen_beside(a: tuple, b: tuple, lumen: np.ndarray, meta: dict) -> bool:
 
 
 def wall_class(chain: list[tuple], lumen_class: np.ndarray, meta: dict) -> str:
-    """The wall name of a vessel-wall chain, by majority of the portal and central lumen pixels near its edge midpoints.
-
-    Pixels are counted once, however many midpoints reach them. A tie or no classified pixel leaves vessel_wall.
-    """
+    """The wall name of a vessel-wall chain: the majority of portal and central lumen pixels near its midpoints."""
     um, (oy, ox) = meta["um_per_px"], meta["origin_um"]
     reach = int(np.ceil(CLASS_REACH_UM / um))
     near = set()
@@ -101,12 +103,7 @@ def ring_segments(polygon) -> list[tuple[tuple, tuple, bool]]:
 
 
 def edge_chains(areas: list, box: tuple, lumen: np.ndarray, lumen_class: np.ndarray, meta: dict) -> dict[str, list]:
-    """Every boundary segment of the areas in one edge tag; its chains (lists of (x, y)) by tag name.
-
-    A segment of two areas is necrosis_border, one on the square's sides field_cut, one around a hole or beside a
-    lumen a wall (portal_wall or central_wall by the class vote of its connected walls, else vessel_wall), else
-    section_edge. Segments match by their exact coordinates, so the areas must share their borders vertex for vertex.
-    """
+    """The chains (lists of (x, y)) of the areas' boundary segments by edge tag; tag rules in the module docstring."""
     seen: dict[tuple, list] = {}
     for polygon in areas:
         for a, b, hole in ring_segments(polygon):

@@ -23,8 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.ndimage import binary_dilation
 
-BLUE, VERMILLION, GREEN, ORANGE, SKY, PURPLE, YELLOW = (
-    "#0072B2", "#D55E00", "#009E73", "#E69F00", "#56B4E9", "#CC79A7", "#F0E442")
+BLUE, VERMILLION, GREEN, ORANGE = "#0072B2", "#D55E00", "#009E73", "#E69F00"
 STYLES = [("-", "o"), ("--", "s"), (":", "^"), ("-.", "D")]
 EDGE_UM = (-25.0, 25.0)  # the band pair at the map's edge
 CELL_UM = 100.0

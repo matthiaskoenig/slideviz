@@ -83,8 +83,7 @@ def calls_on_level(
 # the um/px of an H&E pyramid level is the level-0 size times a width ratio, which rounds: levels 1 and 3 of one slide
 # are 4 apart by index but up to 1.5e-4 apart from 4 in um/px; a ratio this close to a whole number is that number
 PYRAMID_RTOL = 1e-3
-# a grid origin lies on a call pixel centre to this many call pixels: an absolute bound, since a relative one grows with
-# the origin's distance from the frame's origin and would round any misaligned origin
+# a grid origin lies on a call pixel centre to within this many call pixels, an absolute bound
 ORIGIN_ATOL_PX = 1e-3
 
 

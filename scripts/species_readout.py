@@ -5,7 +5,6 @@
     uv run --no-sync python scripts/species_readout.py profiles --out <run>
     uv run --no-sync python scripts/species_readout.py tables --out <run> [--keep <tsv>] [--min-grade Fair]
     uv run --no-sync python scripts/species_readout.py figure --out <run> --png <file>
-    uv run --no-sync python scripts/species_readout.py ink --slides <dir> --stems <stem> ... --out <dir>
 """
 
 from __future__ import annotations
@@ -36,7 +35,7 @@ from slideviz.io.reader import open_slide
 from slideviz.resources import workers
 
 STAINS = ("gs", "cyp1a2", "cyp2d6", "cyp3a4", "cyp2e1")
-INK_DARK = 60  # brightest RGB channel under this: black ink (steatosis_slides.py DARK)
+INK_DARK = 60  # brightest RGB channel under this: black ink
 INK_RATIO = 0.6  # darkest channel at least this share of the brightest: grey to black
 INK_BROWN = 10  # red minus blue of ink at most this many levels
 INK_MIN_UM2 = 500.0  # smallest ink blob
@@ -51,7 +50,6 @@ PROFILE_UM = 7.2  # profile grid pixel size
 DIST_STEP_UM, DIST_MAX_UM = 25.0, 600.0  # d_c bins after the zone bin
 P_BINS = 10  # bins of p from 0 to 1
 THUMB_PX = 900  # longest side of the stored thumbnail
-ZOOM_UM = 500.0  # side of the ink check window
 MIN_BIN_MM2 = 0.25  # smallest measured liver of a drawn profile bin, about one lobule
 DAB_SETTINGS = ("WORK_UM", "GLASS_OD", "SMOOTH_UM", "WINDOW_UM", "STEP_UM", "CELL_UM", "LOW_Q", "HIGH_Q",
                 "MIDPOINT", "CONTRAST_MIN", "WINDOW_TISSUE_MIN")
@@ -65,7 +63,6 @@ STYLES = {"gs": "-", "cyp1a2": "--", "cyp2d6": "-.", "cyp3a4": ":", "cyp2e1": (0
 MARKERS = {"gs": "o", "cyp1a2": "s", "cyp2d6": "^", "cyp3a4": "D", "cyp2e1": "v"}
 NAMES = {"gs": "GS", "cyp1a2": "CYP1A2", "cyp2d6": "CYP2D6", "cyp3a4": "CYP3A4", "cyp2e1": "CYP2E1"}
 LIVER_GREY, ZONE_RGB, CYP_RGB = (222, 222, 222), (0, 114, 178), (230, 159, 0)  # Okabe-Ito blue and orange
-INK_RGB = (86, 180, 233)  # Okabe-Ito sky blue
 
 
 def now() -> str:
@@ -522,85 +519,10 @@ def figure_step(args: argparse.Namespace) -> None:
     print(f"figure {args.png}")
 
 
-def ink_slide(job: tuple) -> dict:
-    """The ink rule on one slide in its own frame at dab.WORK_UM: shares and a PNG with ink in sky blue."""
-    from PIL import Image
-
-    stem, slides, out, threads = job
-    import dask
-
-    dask.config.set(scheduler="threads", num_workers=threads)
-    side = read_sidecar(slides, stem)
-    info, levels = open_slide(slides / side["file"])
-    index = pick_level_um([level.shape for level in levels], info.pixel_size_um, dab.WORK_UM)
-    um = info.pixel_size_um * levels[0].shape[1] / levels[index].shape[1]
-    coarse = np.asarray(levels[pick_level(levels)])[..., :3]
-    outline = mask_from_level(coarse)
-    coarse_um = info.pixel_size_um * levels[0].shape[1] / outline.shape[1]
-    rgb = np.asarray(levels[index])[..., :3]
-    inside = on_grid(outline, rgb.shape[:2])
-    ink, dark = ink_mask(rgb, outline, coarse_um, um)
-    step = max(1, int(np.ceil(max(rgb.shape[:2]) / (2 * THUMB_PX))))
-    picture = rgb[::step, ::step].copy()
-    picture[ink[::step, ::step]] = INK_RGB
-    Image.fromarray(picture).save(out / f"{stem}_ink.png")
-    # the window of ZOOM_UM with the most ink (else the most dark pixels), raw beside the ink in sky blue
-    win, coarse_step = round(ZOOM_UM / um), 4
-    density = ndimage.uniform_filter((ink if ink.any() else dark)[::coarse_step, ::coarse_step].astype(np.float32),
-                                     size=max(1, win // coarse_step))
-    r, c = (int(v) * coarse_step for v in np.unravel_index(np.argmax(density), density.shape))
-    r0, c0 = max(0, r - win // 2), max(0, c - win // 2)
-    crop = rgb[r0:r0 + win, c0:c0 + win].copy()
-    marked = crop.copy()
-    marked[ink[r0:r0 + win, c0:c0 + win]] = INK_RGB
-    Image.fromarray(np.concatenate([crop, np.full((crop.shape[0], 6, 3), 255, np.uint8), marked], axis=1)).save(
-        out / f"{stem}_ink_zoom.png")
-    row = {"slide": stem, "stain": side.get("stain"), "condition": side.get("condition"),
-           "tissue_mm2": round(float(inside.sum()) * (um / 1000) ** 2, 2),
-           "ink_pct": pct((ink & inside).sum(), inside.sum()), "dark_pct": pct((dark & inside).sum(), inside.sum()),
-           "ink_mm2": round(float((ink & inside).sum()) * (um / 1000) ** 2, 3), "png": f"{stem}_ink.png"}
-    print(f"{stem}: ink {row['ink_pct']} % ({row['ink_mm2']} mm2), dark {row['dark_pct']} %", flush=True)
-    return row
-
-
-def write_ink_sheet(out: Path, rows: list[dict], height: int = 300, columns: int = 2) -> None:
-    """ink_sheet.png: every slide's ink check window, raw beside the ink, with its name and ink share."""
-    from PIL import Image, ImageDraw
-
-    tiles = []
-    for row in rows:
-        tile = Image.open(out / f"{row['slide']}_ink_zoom.png")
-        tiles.append((row, tile.resize((round(tile.width * height / tile.height), height))))
-    width = max(tile.width for _, tile in tiles)
-    lines = -(-len(tiles) // columns)
-    sheet = Image.new("RGB", (columns * (width + 10), lines * (height + 24)), "white")
-    draw = ImageDraw.Draw(sheet)
-    for i, (row, tile) in enumerate(tiles):
-        x, y = (i % columns) * (width + 10), (i // columns) * (height + 24)
-        sheet.paste(tile, (x, y + 22))
-        draw.text((x + 2, y + 5), f"{row['slide']}: ink {row['ink_pct']} % of tissue, {ZOOM_UM:.0f} um window",
-                  fill=(0, 0, 0))
-    sheet.save(out / "ink_sheet.png")
-
-
-def ink_step(args: argparse.Namespace) -> None:
-    """The ink rule on the named slides in parallel; ink.tsv and one PNG per slide in --out."""
-    args.out.mkdir(parents=True, exist_ok=True)
-    jobs = [(stem, args.slides, args.out, args.threads) for stem in args.stems]
-    with Pool(min(args.workers, len(jobs))) as pool:
-        rows = pool.map(ink_slide, jobs, chunksize=1)
-    write_tsv(args.out / "ink.tsv", rows)
-    write_ink_sheet(args.out, rows)
-    (args.out / "ink.json").write_text(json.dumps({"written": now(), **provenance(), "slides": str(args.slides),
-                                                    "settings": {name: globals()[name] for name in SETTINGS[:5]},
-                                                    "rows": rows}, indent=1))
-
-
 def main() -> None:
-    """Run one step: measure, profiles, tables, figure or ink."""
+    """Run one step: measure, profiles, tables or figure."""
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("step", choices=("measure", "profiles", "tables", "figure", "ink"))
-    parser.add_argument("--stems", nargs="*", help="ink: slide stems in --slides")
+    parser.add_argument("step", choices=("measure", "profiles", "tables", "figure"))
     parser.add_argument("--out", type=Path, required=True, help="run folder: maps/, measure.json, profiles.json")
     parser.add_argument("--slides", type=Path, help="measure: the registration run's slides/ folder")
     parser.add_argument("--blocks", nargs="*", help="measure: only stems containing one of these")
@@ -621,10 +543,6 @@ def main() -> None:
         profiles_step(args)
     elif args.step == "tables":
         tables_step(args)
-    elif args.step == "ink":
-        if args.slides is None or not args.stems:
-            raise SystemExit("ink needs --slides and --stems")
-        ink_step(args)
     else:
         if args.png is None:
             raise SystemExit("figure needs --png")

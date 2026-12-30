@@ -10,7 +10,6 @@ from dataclasses import dataclass
 
 import numpy as np
 from scipy.ndimage import affine_transform, rotate, shift
-from skimage.measure import label, regionprops
 
 # matrices are built (x, y) while masks are indexed (row, col)
 SWAP_XY = np.array([[0.0, 1.0, 0.0], [1.0, 0.0, 0.0], [0.0, 0.0, 1.0]])
@@ -33,14 +32,6 @@ GRADES = {"Excellent": 0.89, "Good": 0.82, "Fair": 0.78, "Bad": 0.0}
 def grade(outline_dice: float) -> str:
     """The pair's grade from its final in-place outline Dice at the 4 places every record and display shows."""
     return next(name for name, cut in GRADES.items() if round(outline_dice, 4) >= cut)
-
-
-def elongation(mask: np.ndarray) -> float:
-    """Ratio of the mask's principal axes."""
-    biggest = max(regionprops(label(mask)), key=lambda region: region.area)
-    if biggest.axis_minor_length == 0:
-        return float("inf")
-    return float(biggest.axis_major_length / biggest.axis_minor_length)
 
 
 def dice(fixed: np.ndarray, moving: np.ndarray) -> float:
@@ -180,7 +171,6 @@ class OutlineQC:
     sharpness: float
     mirrored_dice: float
     area_ratio: float  # moving over fixed
-    elongation: float  # of the fixed mask
     verdict: str
     notes: list[str]
 
@@ -221,5 +211,5 @@ def outline_qc(fixed: np.ndarray, moving: np.ndarray) -> OutlineQC:
 
     return OutlineQC(
         angle=angle, dice=score, sharpness=sharpness, mirrored_dice=mirrored,
-        area_ratio=ratio, elongation=elongation(fixed), verdict=verdict, notes=notes,
+        area_ratio=ratio, verdict=verdict, notes=notes,
     )

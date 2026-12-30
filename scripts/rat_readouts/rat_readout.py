@@ -47,7 +47,7 @@ from slideviz.resources import workers
 CELL_UM = 100.0  # cells of the cell table, about 25 hepatocyte nuclei in clean rat liver
 CELL_COVER = 0.5  # share of a cell that must be region
 OUTSIDE_UM = 150.0  # a cell centred this far outside the map lies wholly outside it
-INSIDE_SHARE = 0.5  # a cell whose measured tissue is at least this share necrotic counts as inside (rat calls are thin)
+INSIDE_SHARE = 0.5  # a cell whose measured tissue is at least this share necrotic counts as inside
 LOSS = 0.5  # a cell with positive nuclei below this share of the far level has lost HMGB1
 KEPT = 0.8  # a cell inside the map with positive nuclei at this share of the far level or more has kept it
 COVER_MIN = 0.5  # a grid pixel counts for a stain when its own tissue covers this share of it

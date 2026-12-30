@@ -22,7 +22,6 @@ FINE_UM = 0.45
 GRID_UM = 3.6
 TILE_GRID_PX = 256  # grid pixels per tile side
 MARGIN_PX = 128  # fine pixels read around each tile, more than four of the rules' widest Gaussian
-CELL_UM = 50.0  # cell size of the stored cell maps and the loss rule
 # signed distance to the necrosis map's edge in um, negative inside; band edges
 BANDS_UM = (-np.inf, -200, -100, -50, -25, 0, 25, 50, 100, 200, 400, np.inf)
 FAR_UM = 400.0  # tissue at least this far outside any call is the slide's own reference level
@@ -113,10 +112,3 @@ def band_sums(distance: np.ndarray, region: np.ndarray, layers: dict[str, np.nda
         rows.append({"band_lo_um": lo, "band_hi_um": hi, "grid_px": int(where.sum()),
                      **{name: float(np.nansum(layer[where])) for name, layer in layers.items()}})
     return rows
-
-
-def cells(layer: np.ndarray, um: float) -> np.ndarray:
-    """Sums of a grid layer over square cells of about CELL_UM, NaN treated as 0."""
-    k = max(1, round(CELL_UM / um))
-    h, w = (layer.shape[0] // k) * k, (layer.shape[1] // k) * k
-    return np.nan_to_num(layer[:h, :w]).reshape(h // k, k, w // k, k).sum(axis=(1, 3))

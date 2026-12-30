@@ -60,12 +60,6 @@ def nucleus_pieces(od: np.ndarray, um: float) -> tuple[np.ndarray, np.ndarray, n
     return pieces, keep & (share >= POS_SHARE), keep & (share < POS_SHARE), share
 
 
-def nuclei(rgb: np.ndarray, glass: np.ndarray, um: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    """HMGB1-positive nuclei, negative nuclei (masks) and every kept nucleus's DAB share, for one IHC crop."""
-    pieces, positive, negative, share = nucleus_pieces(stain_od(rgb, glass), um)
-    return positive[pieces], negative[pieces], share[positive | negative]
-
-
 def nuclei_layers(rgb: np.ndarray, glass: np.ndarray, um: float) -> dict[str, np.ndarray]:
     """Per fine pixel of one IHC crop: positive and negative nucleus centres, tissue, cytoplasm and its DAB."""
     od = stain_od(rgb, glass)

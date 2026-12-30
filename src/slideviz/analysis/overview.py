@@ -1,4 +1,7 @@
-"""A downscaled slide PNG for CVAT, with a JSON of the level and pixel size that map drawings back to the slide."""
+"""A downscaled slide PNG for CVAT, with a JSON of the level and pixel size that map drawings back to the slide.
+
+    uv run python -m slideviz.analysis.overview <slide> [<slide> ...] --out <dir> [--scene <n>] [--max-edge-px <px>]
+"""
 
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ from slideviz.io.reader import open_slide
 
 log = logging.getLogger(__name__)
 
-# CVAT handles this comfortably and it still resolves the necrosis front
+# the export takes the finest level whose longest edge is at most this, in px
 MAX_EDGE_PX = 4000
 
 

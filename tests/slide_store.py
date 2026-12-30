@@ -11,7 +11,7 @@ LEVEL0_UM = 0.2210677572676025  # level-0 pixel size of the synthetic slide, tha
 
 
 def make_slides(tmp_path: Path, name: str) -> Path:
-    """A folder with a tiny OME-Zarr slide `name` (bioformats2raw layout) of pixel size LEVEL0_UM, header and zeros only."""
+    """A folder with a tiny OME-Zarr slide `name` (bioformats2raw layout) of pixel size LEVEL0_UM, zeros only."""
     root = tmp_path / "slides" / f"{name}.zarr"
     (root / "OME").mkdir(parents=True, exist_ok=True)
     (root / "OME" / ".zattrs").write_text(json.dumps({"series": ["0"]}))

@@ -1,5 +1,4 @@
-"""Masks to tagged polygons (polygons/1) for voxstrata's mesher: a mesh_inputs.npz field or section as areas and
-edges, um.
+"""Masks of a mesh_inputs.npz field or section to tagged polygons (polygons/1, um) for the voxstrata mesher.
 
     uv run python mesh/polygons.py \
         --inputs <run>/inputs/<slide>_mesh_inputs.npz --tolerance-um 1 2 4 8 --out <run>/polygons

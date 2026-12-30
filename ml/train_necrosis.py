@@ -32,7 +32,7 @@ CLASS_WEIGHT = "balanced"
 BOUNDARY_LOW = 0.1
 BOUNDARY_HIGH = 0.9
 
-# thresholds the inner folds choose between; the readout is area, so the grid is fine
+# thresholds the inner folds choose between
 CUTOFFS = np.round(np.arange(0.30, 0.91, 0.025), 3)
 
 
@@ -156,7 +156,7 @@ def fold(
         "test_positive": int(truth.sum()),
         "test_positive_rate": round(float(truth.mean()), 4),
         "balanced_accuracy": round(float(balanced_accuracy_score(truth, predicted)), 4),
-        # DSC equals F1 on boolean calls; the thesis reports DSC
+        # DSC equals F1 on boolean calls
         "f1": round(float(f1_score(truth, predicted, zero_division=0)), 4),
         "dsc": round(float(f1_score(truth, predicted, zero_division=0)), 4),
         "iou": None if union == 0 else round(true_positive / union, 4),

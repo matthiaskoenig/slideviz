@@ -1,4 +1,8 @@
-"""DAB-positive area of each stained slide and its gradient on its reference's grid, split by the H&E's necrosis map."""
+"""DAB-positive area of each stained slide and its gradient on its reference's grid, split by the H&E's necrosis map.
+
+    uv run python scripts/dab_readout.py --slides <dir> --out <new dir> [--stain cyp2e1 ...] \
+        [--necrosis <necrosis_slides.py run>] [--blocks <block> ...] [--workers <n>] [--sheet <png>]
+"""
 
 from __future__ import annotations
 
@@ -209,11 +213,8 @@ def write_sheet(results: list[dict], path: Path) -> None:
 
 
 def necrosis_map(directory: Path, row: dict) -> Path:
-    """A necrosis run's call map for one record row: named by its slide, or by its animal in the older mouse runs."""
-    path = directory / f"{row['slide']}_necrosis.npz"
-    if path.exists() or not row.get("animal"):
-        return path
-    return directory / f"{row['animal']}_necrosis.npz"
+    """A necrosis run's call map for one record row, named by its slide."""
+    return directory / f"{row['slide']}_necrosis.npz"
 
 
 def chosen_slides(slides: Path, stains: list[str], blocks: list[str] | None) -> dict[str, dict]:

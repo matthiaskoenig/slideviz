@@ -5,15 +5,13 @@
             [stains=<liver_call.py masks>] [calls=<liver_call.tsv>] [answer_other=0.3] \
         [--set ...] --answers <hand answers.tsv> [--test <answer id> ...] --out <dir>
 
-Label of a tile: the liver mask and piece under its centre. On a reference slide, liver pixels of pieces called liver
-are liver and other pixels of pieces called not liver are not liver. On a stain slide (masks and call table of
-liver_call.py), a piece called liver that lands LIVER_SHARE or more on reference liver and under LIVER_OTHER on other
-reference tissue is liver; a piece called not liver that lands NOT_LIVER_OTHER or more on other reference tissue is
-not liver. A hand answer (columns id, slide, piece, answer) of liver or not liver sets the label of its piece; with
-answer_other a not-liver answer on a stain piece counts only from that share on other tissue. Pieces answered part
-and the pieces of --test carry no label. At most PER_PIECE tiles per piece and label train the probe, a scaled
-logistic regression. Every tile is scored by the probe fitted without its animal (FOLDS groups of animals, an animal
-being its set name and the sidecar's animal_id or serial_block).
+Label of a tile, from the liver mask and piece under its centre: on a reference slide, liver pixels of pieces called
+liver are liver and other pixels of pieces called not liver are not; on a stain slide (liver_call.py masks and calls),
+a liver piece with LIVER_SHARE or more on reference liver and under LIVER_OTHER on other tissue is liver, a not-liver
+piece with NOT_LIVER_OTHER or more on other tissue is not. A hand answer (id, slide, piece, answer) sets its piece's
+label, a not-liver one on a stain piece only from answer_other on other tissue; part answers and --test pieces carry
+no label. The probe, a scaled logistic regression, trains on at most PER_PIECE tiles per piece and label; each tile is
+scored by the probe fitted without its animal (FOLDS groups; an animal is its set name with animal_id or serial_block).
 
 Cut areas, on the tile grid: liver and piece of a cell from the mask at its centre; the score is the mean of the
 scored tiles over 3 x 3 cells, liver cells without a value filled from their neighbours FILL times. Connected cells

@@ -1,4 +1,7 @@
-"""Compute shared per-slide stain statistics from healthy tiles."""
+"""Compute shared per-slide stain statistics from healthy tiles.
+
+    uv run python -m slideviz.analysis.stain_stats --tiles <dir> --out <json> [--sample <n>] [--seed <n>] [-v]
+"""
 
 from __future__ import annotations
 
@@ -15,7 +18,7 @@ from slideviz.analysis.stain import LabStats, common_target, lab_stats
 
 log = logging.getLogger(__name__)
 
-SAMPLE = 200  # tiles per slide; LAB means converge well before this
+SAMPLE = 200  # healthy tiles sampled per slide
 SEED = 0  # fixed seed: a rerun draws the same sample and target
 
 
@@ -106,7 +109,7 @@ def main() -> None:
 
     from slideviz.log import setup
 
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tiles", type=Path, required=True,
                        help="tile directory holding manifest.json and tiles/")
     parser.add_argument("--out", type=Path, required=True, help="statistics JSON to write")

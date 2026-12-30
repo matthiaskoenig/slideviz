@@ -1,25 +1,17 @@
 """Register serial blocks with one method: outline rigid, a joint pick of each block's turns, then DeepFlow non-rigid.
 
-Blocks come from the sidecars in --slides: the slides sharing a serial_block are one
-block, its reference is its slide of the first --reference stain it holds (default he, the
-H&E), and every other slide not marked excluded is registered onto it and graded by its
-outline Dice. A block with none of those stains, several slides of the first one it holds,
-or nothing else is reported and skipped.
-After the rigid step of every stain of a block, joint_turns.py picks the block's turns
-together (each stain against the reference and against the other stains); a stain it turns
-is fitted again from that turn (outline_register.py --angle), and the non-rigid step runs on
-the final matrices. A block with one stain keeps its turn.
-A slide file no sidecar names, or a sidecar without serial_block or stain, is reported,
-the rest is registered, and the run exits 1, as it does when nothing was registered.
-Pairs posed on one piece (outline_register.py) are listed at the end for a check by eye.
+Blocks come from the sidecars in --slides: the slides sharing a serial_block are one block, its reference is its slide
+of the first --reference stain it holds (default he, the H&E), and every other slide not marked excluded is registered
+onto it and graded by its outline Dice. A block with none of those stains, several slides of the first one it holds,
+or nothing else is reported and skipped. After the rigid step of every stain of a block, joint_turns.py picks the
+block's turns together; a stain it turns is fitted again from that turn (outline_register.py --angle), and the
+non-rigid step runs on the final matrices. A slide file no sidecar names, or a sidecar without serial_block or stain,
+is reported, the rest is registered, and the run exits 1, as it does when nothing was registered. Pairs posed on one
+piece are listed at the end for a check by eye.
 
-Works on copies. The run directory gets links to the slides and copies of their
-sidecars, and the transforms go into those copies, so the source set stays as it is
-until the run has been checked. `<out>/slides/` (sidecars named
-<stem>.json, non-rigid fields in transforms/) holds finished slides only; copies move to
-`<out>/failed/` for a slide whose registration raised an error, and its reference's too when
-no slide of the block registered;
-copies of a slide marked excluded since an earlier run move to `<out>/excluded/`.
+The transforms go into sidecar copies in the run folder; the source set stays as it is. `<out>/slides/` (sidecars
+<stem>.json, non-rigid fields in transforms/) holds finished slides; copies of a slide whose registration raised an
+error move to `<out>/failed/`, copies of a slide marked excluded since an earlier run to `<out>/excluded/`.
 
 Run from the repo root, so `uv run` picks the slideviz venv; outline_register.py and the
 `inputs` step of nonrigid_register.py run in it, the `flow` step in this folder's venv.
@@ -339,8 +331,6 @@ def write_record(run: Path, this_run: dict, rows: list[dict]) -> None:
         "joint_method": JOINT_METHOD,
         "nonrigid_input": NONRIGID_INPUT,
         "runs": [*record["runs"], this_run],
-        # an existing 'blocks' list (one row per block) is carried over unchanged
-        **({"blocks": record["blocks"]} if "blocks" in record else {}),
         "slides": sorted([*kept, *rows], key=lambda row: row["slide"]),
     }, indent=1) + "\n")
 

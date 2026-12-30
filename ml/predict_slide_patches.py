@@ -6,41 +6,22 @@
     HF_HUB_CACHE=<model>/hf HF_HUB_OFFLINE=1 uv run python predict_slide_patches.py --heads <model folder> \
         --tiles <...> --out <dir> --device cuda:0
 
-Heads whose record lists no caches (one training cache) need --embeddings: a slide
-in that cache's tile manifest is a training slide, and the heads must have been fitted on raw tiles. Heads whose
-record lists their caches (train_patch_head.py with several caches) need no --embeddings (one given must
-be one of the caches): a slide in any cache's tile manifest is a training slide of the animal named there, and its
-head is checked in every cache listing the slide. A slide in no cache whose own tiles name a training animal at the
-dose heads.npz records for it (another lobe of a training animal) is scored and checked as that animal's,
-in the caches holding the animal. For any other slide each head is checked in the first cache holding its animal.
+Training slides (in a cache's tile manifest; with a cache list, in no cache but with tiles naming a training animal
+at its heads.npz dose; or named by --animal) are scored by the head fitted without their animal, against its cutoff;
+other slides by the mean of all heads' scores, against their mean cutoff. A pixel's value is the mean over the tiles
+covering it.
 
-A model folder (model.json beside heads.npz, built by make_model_folder.py) needs no training cache: the tile
-geometry and encoder settings come from model.json and heads.npz must match its recorded sha256. A folder whose
-model.json lists no caches scores every slide as outside training; one listing them looks the slide up in the
-slides listed per cache. Its stain_reference.json is the reference wherever tiles are matched, unless
---stain-reference names another.
+Heads whose record lists no caches need their training cache as --embeddings; heads listing their caches need none.
+A model folder (model.json beside heads.npz, from make_model_folder.py) needs no cache: model.json gives the tile
+geometry, encoder settings and cached slides, and heads.npz must match its sha256. Other heads must reproduce their
+stored training scores bit for bit. Tiles must match the training pixel size and edge within TILE_TOLERANCE.
 
-Colour. Heads without a cache list take raw tiles, or tiles matched with --stain-reference (or the folder's
-reference). Heads with a cache list: a training slide's tiles are treated as its caches' tiles were (raw: no
-reference allowed; matched: the reference must have the sha256 the cache recorded); a slide outside training needs
-the matched caches' reference when any cache was matched, else it is treated as for heads without a cache list.
+Colour (Reinhard in LAB, from the slide's statistics in the reference or a fixed sample of its tiles): tiles are raw
+or matched onto --stain-reference, by default a model folder's stain_reference.json; with a cache list, a training
+slide's tiles must be treated as its caches' were and other slides need the matched caches' reference if any.
 
-With a reference, each tile's colours are matched onto its target before the encoder (Reinhard in LAB), from the
-slide's statistics in the reference, or from a fixed sample of its tiles when it is not listed. Every tile passes
-the frozen encoder once, its patch descriptions are rounded to half precision as the training ones were and scored
-on the CPU while the GPU embeds the next batch, and each pixel's map value is the mean of the scores of the tiles
-covering it. A training slide is scored by the head fitted without its animal, against that head's cutoff; a slide
-outside training (another animal or species) by the mean of every head's score, against the mean of their cutoffs.
---animal names the training animal of a slide the training tiles list under another slide name.
-The descriptions are discarded after scoring. Each head used must first reproduce its stored
-training scores bit for bit. Tiles must match the training tiles in pixel size and edge in um within TILE_TOLERANCE.
-
-The same pass keeps the encoder's attention: in its last block, the summary token's (CLS) attention to each patch,
-averaged over the heads and multiplied by the number of patches (1 = an even spread over the tile). A hook recomputes
-only that row of the attention weights from the block's input, so the forward pass and the patch descriptions stay
-as they are. Each pixel's attention is the mean over the tiles covering it, as for the scores; it is stored as the
-mean over patch-sized blocks, log2 as uint8 codes, in <slide>_attention.npz beside the map, for the viewer. The
-heads never see these weights.
+<slide>_attention.npz beside the map holds the last block's CLS attention to each patch (mean over the heads, times
+the patch count, 1 = an even spread), averaged like the scores, per patch-sized block as log2 uint8 codes.
 """
 
 from __future__ import annotations

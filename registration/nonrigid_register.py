@@ -30,7 +30,7 @@ from outline_register import (
 
 GRID_UM = 4.5  # pixel size of the DeepFlow grid in um
 MIN_AGREEMENT = 0.99  # own resampling against VALIS's warped image
-INPUTS = {"density": "tissue density", "haematoxylin": "haematoxylin channel"}
+INPUTS = {"haematoxylin": "haematoxylin channel"}
 
 
 def code_version() -> str:
@@ -52,11 +52,6 @@ def scaled(matrix: np.ndarray, downsample: float) -> np.ndarray:
     """The same transform in a grid shrunk by `downsample`."""
     shrink = np.diag([1 / downsample, 1 / downsample, 1.0])
     return shrink @ matrix @ np.linalg.inv(shrink)
-
-
-def density(grey: np.ndarray, mask: np.ndarray) -> np.ndarray:
-    """Tissue bright and background zero, as uint8, the input DeepFlow gets."""
-    return np.where(mask, 255 - grey, 0).astype(np.uint8)
 
 
 def agreement(moving: np.ndarray, warped: np.ndarray, dxdy: np.ndarray, mask) -> float:
@@ -94,16 +89,10 @@ def inputs(slide: str, slides: Path, out: Path, grid_um_target: float,
 
     fixed_grey = read_level(fixed_path, downsample)
     fixed_mask = tissue_mask(fixed_grey)
-    if source == "density":
-        moving_grey = read_level(moving_path, downsample)
-        fixed = density(fixed_grey, fixed_mask)
-        moving = _warp(density(moving_grey, tissue_mask(moving_grey)).astype(float),
-                       scaled(matrix, downsample), fixed.shape).astype(np.uint8)
-    else:
-        fixed = haematoxylin(read_rgb(fixed_path, downsample), fixed_mask)
-        moving_rgb = read_rgb(moving_path, downsample)
-        moving = _warp(haematoxylin(moving_rgb, tissue_mask(moving_rgb.mean(axis=-1)))
-                       .astype(float), scaled(matrix, downsample), fixed.shape).astype(np.uint8)
+    fixed = haematoxylin(read_rgb(fixed_path, downsample), fixed_mask)
+    moving_rgb = read_rgb(moving_path, downsample)
+    moving = _warp(haematoxylin(moving_rgb, tissue_mask(moving_rgb.mean(axis=-1)))
+                   .astype(float), scaled(matrix, downsample), fixed.shape).astype(np.uint8)
     mask = fixed_mask | (moving > 0)  # union of both masks
 
     out.mkdir(parents=True, exist_ok=True)
@@ -176,8 +165,7 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--grid-um", type=float, default=GRID_UM, help="DeepFlow grid pixel size in um")
     parser.add_argument("--input", choices=tuple(INPUTS), default="haematoxylin",
-                        help="haematoxylin: the counterstain both slides carry, DAB split off; "
-                             "density: inverted grey inside the tissue")
+                        help="the counterstain both slides carry, DAB split off")
     args = parser.parse_args()
     if args.step == "inputs" and args.slides is None:
         parser.error("inputs needs --slides")

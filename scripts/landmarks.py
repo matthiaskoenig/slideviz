@@ -1,8 +1,7 @@
 """Hand landmarks for registration error: place matching points, then score the transforms.
 
     uv run python scripts/landmarks.py place 281mg_m2 --stain cyp2e1 --slides <slides> --out <landmarks>
-    uv run python scripts/landmarks.py score --slides <slides> --out <landmarks> \
-        --fields density=<nonrigid dir> haematoxylin=<nonrigid dir>
+    uv run python scripts/landmarks.py score --slides <slides> --out <landmarks> --fields nonrigid=<nonrigid dir>
     uv run python scripts/landmarks.py cache 281mg_m2 375mg_m3 --stain cyp2e1 --slides <slides> --out <landmarks>
 
 A block's slides come from the sidecars: the slide of --stain whose serial block contains the block name, and the

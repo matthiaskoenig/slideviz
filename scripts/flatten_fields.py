@@ -1,6 +1,5 @@
 """Learn shared DAB rim decay, then write flattening fields for slides.
 
-Example:
     uv run python scripts/flatten_fields.py --slides <slides> \
         --predictions <slides>/predictions --out <run> --workers 10
 """

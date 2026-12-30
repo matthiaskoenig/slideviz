@@ -39,6 +39,7 @@ def on(chains: dict, tag: str, bounds: tuple) -> bool:
 
 
 def test_edges_cover_the_boundary() -> None:
+    """Each boundary segment of a surviving area with a lumen hole and a necrotic patch lies in exactly one chain."""
     patch = box(60, 60, 80, 80)
     hole = box(20, 40, 40, 60)
     surviving = box(0, 0, 100, 100).difference(hole).difference(patch)
@@ -59,6 +60,7 @@ def test_edges_cover_the_boundary() -> None:
 
 
 def test_section_edge_where_the_domain_ends_inside_the_field() -> None:
+    """Tissue ending inside the field gives section_edge chains only."""
     tissue = box(10, 10, 90, 90)
     lumen = np.zeros((100, 100), bool)
     meta = {"um_per_px": 1.0, "origin_um": [0.5, 0.5]}
@@ -86,7 +88,9 @@ def test_wall_classes_of_lumen_holes() -> None:
 
 
 def test_segment_on_three_rings_is_an_error() -> None:
+    """A segment on three rings raises ValueError."""
     lumen = np.zeros((10, 10), bool)
     meta = {"um_per_px": 1.0, "origin_um": [0.0, 0.0]}
     with pytest.raises(ValueError, match="at most two areas"):
-        edges.edge_chains([box(0, 0, 5, 5)] * 3, edges.frame(meta, lumen.shape), lumen, np.zeros((10, 10), np.uint8), meta)
+        edges.edge_chains([box(0, 0, 5, 5)] * 3, edges.frame(meta, lumen.shape), lumen,
+                          np.zeros((10, 10), np.uint8), meta)

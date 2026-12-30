@@ -1,28 +1,18 @@
 """Register a pair from its outline, then refine on intensity.
 
-A rotation sweep over the tissue outlines fixes the pose to within a degree,
-~100 um at the slide edge; maximising gradient correlation refines it from there.
-Both slides are read at one shared pixel size in um, so scale is held at 1.0 in um, the
-size two sections off one block share, also across scanners with different pixel sizes;
-the stored full-resolution matrix then carries the ratio of the two pixel sizes.
+A rotation sweep over the tissue outlines fixes the pose to within a degree, ~100 um at the slide edge; maximising
+gradient correlation refines it from there. Both slides are read at one shared pixel size in um, so scale is held at
+1.0 in um, also across scanners with different pixel sizes; the stored full-resolution matrix carries the ratio of
+the two pixel sizes.
 
-A pair whose whole outline falls below the outline check starts from one piece instead:
-the largest moving piece that a reference piece fits at the check's Dice, upright beating
-mirrored, sets the starting pose; where no piece fits, the whole-outline pose stays. The
-refine runs on the whole slide as for every pair, and every pair is written with its grade
-(slideviz.analysis.outline.grade) from the final in-place outline Dice. Lobes of different
-rats can fit each other at a high piece Dice as well, so an anchored pair's identity rests
-on serial_block from the sorting alone.
+A pair whose whole outline falls below the outline check starts from one piece instead: the largest moving piece that
+a reference piece fits at the check's Dice, upright beating mirrored, sets the starting pose; where no piece fits, the
+whole-outline pose stays. Every pair is refined on the whole slide and written with its grade
+(slideviz.analysis.outline.grade) from the final in-place outline Dice. With --angle (one moving slide only, from
+joint_turns.py) the pose starts at that matrix angle, atan2(m10, m00) with y down, positive clockwise on screen.
 
-With --angle (one moving slide only) the pose starts at that matrix angle instead of the
-sweep's pick or a piece: the whole outline turned to it and placed by its centre, then the
-same refine; joint_turns.py gives the angle. The matrix angle is atan2(m10, m00) of the x/y
-matrix with y down, positive clockwise on screen; the sweep turns (row, col) masks, so it
-is minus the sweep angle.
-
-Runs in the slideviz venv and reads every format slideviz.io.reader knows. Writes
-transforms.json, the schema slideviz.data.registration.from_run reads, and
-outline_error.csv.
+Runs in the slideviz venv and reads every format slideviz.io.reader knows. Writes transforms.json, the schema
+slideviz.data.registration.from_run reads, and outline_error.csv.
 
     uv run python registration/outline_register.py <slides_dir> <out_dir> --reference <name> [--angle <deg>]
 """

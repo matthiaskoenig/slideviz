@@ -1,4 +1,7 @@
-"""Write a voxstrata scene: scene.json for tagged polygons and their zonation position, CYP2E1 and necrosis as Zarr maps.
+"""Write a voxstrata scene: scene.json for tagged polygons, zonation position, CYP2E1 and necrosis as Zarr maps.
+
+    uv run python scripts/write_scene.py --polygons <polygons.json> --size-um SMALL:LARGE \
+        --lobules <stem>_lobules.npz --slides <dir> [--cyp2e1 <readout.npz>] [--necrosis <call map>] --out <dir>
 
 Reads the tagged polygons of mesh/polygons.py (--polygons with --size-um SMALL:LARGE; voxstrata meshes them with that
 size field) and the <stem>_lobules.npz of zonation_layers.py. The zonation map is the position (0 periportal,
@@ -9,13 +12,8 @@ y = row). Optional maps on the same grid and crop:
   (0) and high (1) of its 500 um window;
 - necrosis: the call_E map of necrosis_slides.py, 1 necrotic or 0, each working pixel by the majority of its calls.
 
-The scene names its slide: slide.name is the H&E slide of the lobules file (reference), slide.um_per_px the pixel size
-of its level 0 read from the slide's header in --slides (OME-Zarr metadata); the scene's um frame is the level-0 pixel
-index times it, which is how mesh/polygons.py and zonation_layers.py write their frames.
-
 Pixels without a value (outside the section, not tissue, not measured) take the nearest valid one; the share of such
 pixels and the source of each map are in the provenance attribute of its Zarr array (scene/1 has no field for them).
-Runs in the uv env.
 """
 
 from __future__ import annotations
@@ -70,6 +68,7 @@ def window(points_um: np.ndarray, um: float, origin_xy: np.ndarray, shape: tuple
 
 
 def map_path(map_id: str) -> str:
+    """Path of a map's Zarr array inside the scene folder."""
     return f"maps/{map_id}.zarr"
 
 
@@ -114,6 +113,7 @@ def save_map(out: Path, map_id: str, values: np.ndarray, provenance: dict) -> No
 
 
 def source(path: Path) -> dict:
+    """Resolved path and sha256 of an input file."""
     return {"source": str(path.resolve()), "sha256": sha256(path)}
 
 
@@ -132,7 +132,8 @@ def polygons_points(path: Path) -> tuple[np.ndarray, set[str]]:
     """All vertices of the area features of a polygons/1 file, (n, 2) in um, and the tags of its edge features."""
     document = json.loads(path.read_text())
     if document.get("version") != "polygons/1":
-        raise ValueError(f"{path} is not polygons/1 (version {document.get('version')!r}); rewrite it with mesh/polygons.py")
+        raise ValueError(f"{path} is not polygons/1 (version {document.get('version')!r}); "
+                         "rewrite it with mesh/polygons.py")
     points = []
     edge_tags = {f["properties"]["tag"] for f in document["features"] if f["properties"]["kind"] == "edge"}
     for feature in document["features"]:
@@ -156,12 +157,7 @@ def slide_frame(slides: Path, name: str) -> dict:
 
 def write(polygons: Path, size_um: str, lobules: Path, out: Path, slides: Path, cyp2e1: Path | None = None,
           necrosis: Path | None = None) -> dict:
-    """Write out/scene.json and out/maps/<id>.zarr; the scene document, validated against scene/1.
-
-    The mesh is the polygons/1 file `polygons`, meshed by voxstrata with the size field `size_um` (SMALL:LARGE). The size
-    field measures from the refined wall tags the polygons file has: voxstrata rejects a wall tag it lacks. `slides` is
-    the folder of the H&E slide the lobules file names, for the scene's slide frame.
-    """
+    """Write out/scene.json and out/maps/<id>.zarr; the scene document, validated against scene/1."""
     small, large = parse_size(size_um)
     inputs = ((polygons, "polygons file", "mesh/polygons.py"),
               (lobules, "lobules file", "scripts/zonation_layers.py"),
@@ -222,7 +218,8 @@ def main() -> None:
     parser.add_argument("--polygons", type=Path, required=True,
                         help="the polygons/1 GeoJSON of mesh/polygons.py, meshed by voxstrata")
     parser.add_argument("--size-um", metavar="SMALL:LARGE", required=True,
-                        help="element size at the walls and far from them, in um")
+                        help="element size at the walls and far from them, in um; the size field measures from the "
+                             "refined wall tags the polygons file has")
     parser.add_argument("--lobules", type=Path, required=True, help="<stem>_lobules.npz of zonation_layers.py")
     parser.add_argument("--slides", type=Path, required=True,
                         help="folder of the H&E slide (OME-Zarr) the lobules file names, for its level-0 pixel size")
@@ -230,7 +227,8 @@ def main() -> None:
     parser.add_argument("--necrosis", type=Path, help="call map of necrosis_slides.py, for a necrosis map")
     parser.add_argument("--out", type=Path, required=True, help="the scene folder")
     args = parser.parse_args()
-    scene = write(args.polygons, args.size_um, args.lobules, args.out, args.slides, cyp2e1=args.cyp2e1, necrosis=args.necrosis)
+    scene = write(args.polygons, args.size_um, args.lobules, args.out, args.slides, cyp2e1=args.cyp2e1,
+                  necrosis=args.necrosis)
     for spec in scene["maps"]:
         array = zarr.open_array(args.out / spec["path"], mode="r")
         filled = array.attrs["provenance"]["filled_share"]

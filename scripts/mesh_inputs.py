@@ -1,5 +1,8 @@
 """Cut one block's mesh inputs onto one H&E grid: tissue outline, lumina, lumen classes, necrosis map, CYP2E1 position.
 
+    uv run python scripts/mesh_inputs.py --he <H&E slide> --lumen <lumen file> --necrosis <call map> \
+        --cyp2e1 <readout map> --lobules <stem>_lobules.npz --out <dir> [--centre ROW COL --size-um 1000]
+
 Writes <animal>_mesh_inputs.npz, read by mesh/polygons.py. With --centre a square field, without it the whole section.
 """
 

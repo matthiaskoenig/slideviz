@@ -1,7 +1,5 @@
 """Write one liver-only slide per scan: a crop of its working slide showing only the grown liver, and a sidecar copy.
 
-Runs in the slideviz venv from the repo root (the variables before nice):
-
     CUDA_VISIBLE_DEVICES= OMP_NUM_THREADS=2 NUMPY_MADVISE_HUGEPAGE=0 nice -n 5 .venv/bin/python \
         scripts/liver_slides.py --slides <project>/slideviz --masks <folder> [--masks <folder> ...] --out <dir> \
         [--pattern '*'] [--grow-um 60] [--glass-gap-um 50] [--glass-band-um 100] [--workers 8]
