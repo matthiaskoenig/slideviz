@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from slideviz import run
+from slideviz import resources, run
 
 logger = logging.getLogger("necrosis_run")
 
@@ -47,7 +47,8 @@ def held_out_one(stem: str, base: Path, slides: Path, args: argparse.Namespace, 
     if not (tiles / "manifest.json").exists():
         shutil.rmtree(tiles, ignore_errors=True)
         command = [sys.executable, str(run.TILES), "--slides", str(slides), "--out", str(tiles), "--slide", stem,
-                   "--tile-um-per-px", str(trained_um)]
+                   "--tile-um-per-px", str(trained_um),
+                   "--workers", str(resources.cores_per_job(args.tile_jobs))]
         if run.run_quiet(command, logs / f"tiles_{stem}.log", run.REPO):
             return f"{stem}: tiles FAILED, see {logs / f'tiles_{stem}.log'}"
     gpu = slots.get()
@@ -72,7 +73,7 @@ def held_out(stems: list[str], out: Path, args: argparse.Namespace) -> int:
     trained_um = json.loads((args.model / "model.json").read_text())["tile"]["um_per_px"]
     env = {**os.environ, "HF_HUB_OFFLINE": "1", "HF_HUB_CACHE": str(args.model / "hf")}
     slots: queue.Queue = queue.Queue()
-    for device in run.gpu_devices(args.gpus):
+    for device in resources.gpus(args.gpus):
         slots.put(device)
     with ThreadPoolExecutor(max(1, args.tile_jobs)) as pool:
         jobs = [pool.submit(held_out_one, stem, base, out / "slides", args, slots, env, trained_um) for stem in stems]
@@ -83,7 +84,7 @@ def held_out(stems: list[str], out: Path, args: argparse.Namespace) -> int:
         logger.error("no map for %s", ", ".join(missing))
         return 1
     command = [sys.executable, str(run.CALLS), "--slides", str(out / "slides"), "--maps", str(base / "maps"),
-               "--out", str(base / "calls"), "--workers", "10"]
+               "--out", str(base / "calls"), "--workers", str(resources.workers())]
     if args.lumen:
         command += ["--lumen", str(args.lumen)]
     code = run.run_quiet(command, base / "logs" / "calls.log", run.REPO)
@@ -101,7 +102,8 @@ def main() -> None:
     parser.add_argument("--embeddings", type=Path, help="with --heads: the training embeddings that name the animals")
     parser.add_argument("--lumen", type=Path, help="with --heads: folder of lumen maps for the calls")
     parser.add_argument("--gpus", type=int, default=None, help="GPUs used (default: all)")
-    parser.add_argument("--tile-jobs", type=int, default=16, help="slides cut into tiles at once")
+    parser.add_argument("--tile-jobs", type=int, default=resources.workers(gb_each=run.TILE_JOB_GB),
+                        help="slides cut into tiles at once (default: from the cores and free memory)")
     args = parser.parse_args()
     if args.heads and not args.embeddings:
         parser.error("--heads needs --embeddings")

@@ -42,6 +42,7 @@ from slideviz.analysis.tissue import (
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import read_sidecar, sha256
 from slideviz.io.reader import open_slide
+from slideviz.resources import workers
 
 BLOCK = 4096  # level px per side of one filtering block
 SCORE_SCALE = 250  # stored score for 1.0
@@ -180,7 +181,8 @@ def main() -> None:
     parser.add_argument("--liver", type=Path, default=None,
                         help="liver masks, one file per slide (liver, shape, meta with slide, level, down)")
     parser.add_argument("--out", type=Path, required=True, help="a new or empty folder")
-    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit(f"{args.out} is not empty; give a new --out")

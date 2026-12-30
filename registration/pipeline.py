@@ -59,6 +59,7 @@ from slideviz.data.registration import (
 )
 from slideviz.data.schema import Stain
 from slideviz.io.reader import BACKENDS, suffix_of
+from slideviz.resources import workers
 
 REGISTRATION_PROJECT = Path(__file__).resolve().parent
 SLIDEVIZ_PYTHON = [sys.executable]  # the slideviz venv this pipeline runs in
@@ -67,6 +68,7 @@ REGISTRATION_PYTHON = ["uv", "run", "--no-sync", "python"]
 SCALE_TOLERANCE = 0.10  # allowed relative deviation of the fitted scale from the pixel-size ratio
 SHEAR_TOLERANCE = 1.05  # a similarity transform is isotropic
 NONRIGID_INPUT = "haematoxylin"
+JOBS = 10  # most blocks at once: each block's flow step opens a context on the first GPU
 RIGID_METHOD = (f"outline rigid (slideviz): rotation sweep of the tissue outlines at "
                 f"{POSE_EDGE_PX} px, gradient correlation refine at "
                 f"{' then '.join(str(e) for e in REFINE_EDGES_PX)} px, both slides at one pixel size in um, "
@@ -354,7 +356,8 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True, help="run directory")
     parser.add_argument("--grid-um", type=float, default=GRID_UM,
                         help="pixel size of the non-rigid grid in um")
-    parser.add_argument("--jobs", type=int, default=1, help="blocks registered at once")
+    parser.add_argument("--jobs", type=int, default=workers(cores_each=8, most=JOBS),
+                        help=f"blocks registered at once (default: from the cores and free memory, at most {JOBS})")
     parser.add_argument("--reference", type=lambda text: text.split(","),
                         default=list(DEFAULT_REFERENCE),
                         help="stains tried in order for each block's reference, comma-separated, "

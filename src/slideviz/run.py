@@ -48,7 +48,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime
 from pathlib import Path
 
-from slideviz import log
+from slideviz import log, resources
 from slideviz.analysis.outline import grade
 from slideviz.data.provenance import attach_layers, code_version, describe_layer
 from slideviz.data.registration import DEFAULT_REFERENCE, block_references
@@ -65,9 +65,12 @@ from slideviz.data.schema import (
 from slideviz.io.crop import SUFFIX as CROP_SUFFIX
 from slideviz.io.crop import read_crop
 from slideviz.io.reader import BACKENDS, slide_info, suffix_of
+from slideviz.resources import workers
 
 logger = logging.getLogger(__name__)
 
+REGISTRATION_JOBS = 10  # most blocks at once: each block's flow step opens a context on the first GPU
+TILE_JOB_GB = 40.0  # memory of one slide being cut into tiles
 PATTERN = "<dose>mg_<animal>_<lobe>_<stain>.<format>"
 EXAMPLE = "000mg_m01_left_he.ndpi"
 # the lowercased name without its format suffix; animal and lobe are letters, digits and hyphens
@@ -256,13 +259,14 @@ def main() -> None:
     parser.add_argument("--modality", default=Modality.BRIGHTFIELD.value, choices=[m.value for m in Modality])
     parser.add_argument("--out", type=Path, required=True, help="run folder; nothing is written anywhere else")
     parser.add_argument("--workers", type=int, default=8, help="headers read at once")
-    parser.add_argument("--jobs", type=int, default=max(1, min(10, (os.cpu_count() or 8) // 8)),
-                        help="blocks registered at once (default: one per 8 cores, at most 10)")
+    parser.add_argument("--jobs", type=int, default=workers(cores_each=8, most=REGISTRATION_JOBS),
+                        help="blocks registered at once (default: from the cores and free memory, at most "
+                             f"{REGISTRATION_JOBS})")
     parser.add_argument("--model", type=Path, default=MODEL,
                         help=f"necrosis model folder (default {MODEL}, or SLIDEVIZ_MODEL)")
     parser.add_argument("--gpus", type=int, default=None, help="GPUs used for the necrosis map (default: all)")
-    parser.add_argument("--tile-jobs", type=int, default=max(1, min(16, (os.cpu_count() or 16) // 16)),
-                        help="slides cut into tiles at once (default: one per 16 cores, at most 16)")
+    parser.add_argument("--tile-jobs", type=int, default=workers(gb_each=TILE_JOB_GB),
+                        help="slides cut into tiles at once (default: from the cores and free memory)")
     parser.add_argument("--reference", type=lambda text: text.split(","), default=list(DEFAULT_REFERENCE),
                         help="stains tried in order for each animal and lobe's reference, comma-separated "
                              "(default he), e.g. he,cyp3a4")
@@ -342,7 +346,7 @@ def readout(ok: list[dict], out: Path) -> None:
         return
     logger.info("step 4, readout of %s", ", ".join(stains))
     command = [sys.executable, str(READOUT), "--slides", str(registered), "--stain", *stains, "--out", str(target),
-               "--workers", str(max(1, min(10, (os.cpu_count() or 8) // 16))), "--sheet",
+               "--workers", str(workers()), "--sheet",
                str(target / "contact_sheet.png")]
     calls = out / "necrosis" / "calls"
     if (calls / NECROSIS_RECORD).exists():
@@ -475,21 +479,6 @@ def view(ok: list[dict], out: Path) -> None:
                 folder)
 
 
-def gpu_devices(limit: int | None) -> list[int]:
-    """Torch device numbers of the GPUs to use: CUDA_VISIBLE_DEVICES when set, else every GPU nvidia-smi lists."""
-    visible = os.environ.get("CUDA_VISIBLE_DEVICES")
-    if visible is not None:
-        count = len([v for v in visible.split(",") if v.strip()])
-    else:
-        try:
-            listed = subprocess.run(["nvidia-smi", "--query-gpu=index", "--format=csv,noheader"],
-                                    capture_output=True, text=True, check=True).stdout
-        except (OSError, subprocess.CalledProcessError):
-            return []
-        count = len(listed.split())
-    return list(range(count if limit is None else min(limit, count)))
-
-
 def run_quiet(command: list[str], log_path: Path, cwd: Path, env: dict | None = None,
               timeout: float | None = None) -> int:
     """Run a command with its output into log_path only; its exit code (TimeoutExpired after timeout seconds)."""
@@ -500,7 +489,7 @@ def run_quiet(command: list[str], log_path: Path, cwd: Path, env: dict | None = 
                               check=False, timeout=timeout).returncode
 
 
-def necrosis_one(stem: str, out: Path, model: Path, slots: queue.Queue, env: dict) -> str:
+def necrosis_one(stem: str, out: Path, model: Path, slots: queue.Queue, env: dict, tile_workers: int) -> str:
     """Tiles, the map on the next free GPU, then the tiles removed, for one H&E; a status line."""
     base = out / "necrosis"
     tiles, maps, logs = base / "tiles" / stem, base / "maps", base / "logs"
@@ -513,7 +502,7 @@ def necrosis_one(stem: str, out: Path, model: Path, slots: queue.Queue, env: dic
         # the training tiles' pixel size, so a slide from another scanner is cut to it
         trained_um = json.loads((model / "model.json").read_text())["tile"]["um_per_px"]
         command = [sys.executable, str(TILES), "--slides", str(out / "slides"), "--out", str(tiles), "--slide", stem,
-                   "--tile-um-per-px", str(trained_um)]
+                   "--tile-um-per-px", str(trained_um), "--workers", str(tile_workers)]
         code = run_quiet(command, logs / f"tiles_{stem}.log", REPO)
         if code:
             return f"{stem}: tiles FAILED (exit {code}), see {logs / f'tiles_{stem}.log'}"
@@ -542,7 +531,7 @@ def necrosis(ok: list[dict], out: Path, model: Path, gpus: int | None, tile_jobs
     if not (model / "model.json").exists():
         logger.error("no model folder at %s (model.json missing); give --model or set SLIDEVIZ_MODEL", model)
         return
-    devices = gpu_devices(gpus)
+    devices = resources.gpus(gpus)
     if not devices:
         logger.error("no GPU found (nvidia-smi); the necrosis map needs one")
         return
@@ -558,8 +547,9 @@ def necrosis(ok: list[dict], out: Path, model: Path, gpus: int | None, tile_jobs
     for device in devices:
         slots.put(device)
     logger.info("necrosis: %d GPUs, %d slides cut into tiles at once, model %s", len(devices), tile_jobs, model)
+    tile_workers = resources.cores_per_job(min(tile_jobs, len(stems)))
     with ThreadPoolExecutor(max(1, tile_jobs)) as pool:
-        jobs = [pool.submit(necrosis_one, stem, out, model, slots, env) for stem in stems]
+        jobs = [pool.submit(necrosis_one, stem, out, model, slots, env, tile_workers) for stem in stems]
         for k, job in enumerate(jobs, 1):
             logger.info("  %d/%d %s", k, len(stems), job.result())
     missing = [s for s in stems if not (base / "maps" / f"{s}_patch_slide.npz").exists()]
@@ -568,7 +558,7 @@ def necrosis(ok: list[dict], out: Path, model: Path, gpus: int | None, tile_jobs
                        len(missing), ", ".join(missing))
         return
     command = [sys.executable, str(CALLS), "--slides", str(out / "slides"), "--maps", str(base / "maps"),
-               "--out", str(calls), "--workers", str(max(1, min(len(stems), (os.cpu_count() or 8) // 16)))]
+               "--out", str(calls), "--workers", str(min(len(stems), workers()))]
     code = run_quiet(command, base / "logs" / "calls.log", REPO)
     if code:
         logger.error("necrosis calls exited %d; see %s", code, base / "logs" / "calls.log")

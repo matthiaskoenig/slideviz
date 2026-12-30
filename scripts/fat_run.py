@@ -25,7 +25,7 @@ from pathlib import Path
 import numpy as np
 from necrosis_run import he_rows
 
-from slideviz import run
+from slideviz import resources, run
 
 logger = logging.getLogger("fat_run")
 HEADS = ("fat", "micro_in_fat")
@@ -42,7 +42,8 @@ def one(stem: str, args: argparse.Namespace, slots: queue.Queue, env: dict) -> s
     animal = json.loads((args.slides / f"{stem}.json").read_text()).get("animal_id")
     if not (tiles / "manifest.json").exists():
         shutil.rmtree(tiles, ignore_errors=True)
-        command = [sys.executable, str(run.TILES), "--slides", str(args.slides), "--out", str(tiles), "--slide", stem]
+        command = [sys.executable, str(run.TILES), "--slides", str(args.slides), "--out", str(tiles), "--slide", stem,
+                   "--workers", str(resources.cores_per_job(args.tile_jobs))]
         if run.run_quiet(command, logs / f"tiles_{stem}.log", run.REPO):
             return f"{stem}: tiles FAILED, see {logs / f'tiles_{stem}.log'}"
     gpu = slots.get()
@@ -73,7 +74,8 @@ def main() -> None:
                         dest="micro_in_fat")
     parser.add_argument("--model", type=Path, default=run.MODEL, help="model folder with hf/")
     parser.add_argument("--gpus", type=int, default=None, help="GPUs used (default: all)")
-    parser.add_argument("--tile-jobs", type=int, default=8, help="slides cut into tiles at once")
+    parser.add_argument("--tile-jobs", type=int, default=resources.workers(gb_each=run.TILE_JOB_GB),
+                        help="slides cut into tiles at once (default: from the cores and free memory)")
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(message)s")
     for folder in ("logs", "tiles", *(f"maps_{h}" for h in HEADS)):
@@ -82,7 +84,7 @@ def main() -> None:
     logger.info("%d H&E slides, code %s", len(stems), run.code_version(Path(__file__)))
     env = {**os.environ, "HF_HUB_OFFLINE": "1", "HF_HUB_CACHE": str(args.model / "hf")}
     slots: queue.Queue = queue.Queue()
-    for device in run.gpu_devices(args.gpus):
+    for device in resources.gpus(args.gpus):
         slots.put(device)
     with ThreadPoolExecutor(max(1, args.tile_jobs)) as pool:
         jobs = [pool.submit(one, stem, args, slots, env) for stem in stems]

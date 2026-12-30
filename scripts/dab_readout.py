@@ -33,6 +33,7 @@ from slideviz.data.registration import read_sidecar, sha256
 from slideviz.data.schema import Registration, Stain
 from slideviz.io.crop import read_crop
 from slideviz.io.reader import open_slide
+from slideviz.resources import workers
 
 NECROTIC_MIN_SHARE = 0.01  # below 1 % of the covered tissue necrotic (specks on the controls), no necrotic readout
 DAB_SETTINGS = ("GLASS_OD", "SMOOTH_UM", "WINDOW_UM", "STEP_UM", "CELL_UM", "LOW_Q", "HIGH_Q",
@@ -239,7 +240,8 @@ def main() -> None:
     parser.add_argument("--necrosis", type=Path, help="necrosis_slides.py output: the necrosis map per H&E slide")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--blocks", nargs="*", help="only stems containing one of these")
-    parser.add_argument("--workers", type=int, default=10)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     parser.add_argument("--sheet", type=Path, help="contact sheet PNG")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

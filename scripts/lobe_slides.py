@@ -32,6 +32,7 @@ from scipy import fft, ndimage
 from slideviz.analysis.tissue import mask_from_level
 from slideviz.io.crop import SUFFIX, write_crop
 from slideviz.io.reader import open_slide, slide_paths, slide_stem
+from slideviz.resources import workers
 from slideviz.run import NAME
 
 WORK_UM = 20.0
@@ -247,7 +248,8 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--slides", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=12)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     start = time.time()

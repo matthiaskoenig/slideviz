@@ -30,6 +30,7 @@ from slideviz.data.provenance import code_version
 from slideviz.data.registration import read_sidecar
 from slideviz.data.schema import Registration
 from slideviz.io.reader import find_slide, open_slide, slide_paths, slide_stem
+from slideviz.resources import workers
 
 HOLE_UM = 350.0  # basins grow this far over lumina and gaps, so borders run on between lobules
 LOW_PCT, HIGH_PCT = 1, 99  # percentiles of the landscape over profile tissue: the display range
@@ -166,7 +167,8 @@ def main() -> None:
     parser.add_argument("--stain", required=True, help="the sidecars' stain, e.g. cyp2e1 or cyp1a2")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--blocks", nargs="*", help="only stems containing one of these")
-    parser.add_argument("--workers", type=int, default=10)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     parser.add_argument("--sheet", type=Path, help="contact sheet PNG")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)

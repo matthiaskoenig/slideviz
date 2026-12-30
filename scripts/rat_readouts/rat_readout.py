@@ -42,6 +42,7 @@ from slideviz.analysis.warp import load_field
 from slideviz.data.registration import read_sidecar, sha256
 from slideviz.data.schema import Registration
 from slideviz.io.reader import open_slide
+from slideviz.resources import workers
 
 CELL_UM = 100.0  # cells of the cell table, about 25 hepatocyte nuclei in clean rat liver
 CELL_COVER = 0.5  # share of a cell that must be region
@@ -172,7 +173,8 @@ def main() -> None:
     parser.add_argument("--he", required=True)
     parser.add_argument("--cyp1a2", type=Path, help="dab_readout.py output folder with <stem>_readout.npz")
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=12)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     dask.config.set(scheduler="synchronous")

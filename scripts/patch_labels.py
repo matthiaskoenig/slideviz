@@ -45,6 +45,7 @@ from slideviz.analysis.tiling import resampled
 from slideviz.analysis.tissue import mask_from_level, pick_level
 from slideviz.data.provenance import code_version
 from slideviz.io.reader import find_slide, open_slide
+from slideviz.resources import workers
 
 GRID = 28  # the encoder's patch grid, as in embed_tiles.py's patches.npy
 BAND_UM = 30.0  # a guess at how far the polygons stop short of the necrosis edge
@@ -160,7 +161,8 @@ def main() -> None:
                         help="a necrotic patch centre lies at least this far inside the polygon edge")
     parser.add_argument("--blood", type=Path,
                         help="final blood masks, <animal>_final.npz; necrotic patches at least half blood left out")
-    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     if (args.out / "patch_labels_meta.json").exists():
         raise SystemExit(f"{args.out} already holds patch labels; give a new --out")

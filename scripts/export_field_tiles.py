@@ -2,7 +2,7 @@
 
     uv run python scripts/export_field_tiles.py --slides <dir> --out <dir> \
         --field mouse_apap_281mg_m1_he 4250 12750 [--size-um 1000] [--stride-um 15] \
-        [--tile-um 75 --target-um-per-px 0.5]
+        [--tile-um 75 --target-um-per-px 0.5] [--workers 16]
     uv run python scripts/export_field_tiles.py --slides <dir> --out <dir> \
         --slide rat_mdo13_j25158_he_scan20251120
 
@@ -15,13 +15,15 @@ by slide, row and column; a slide named twice is refused. With --tile-um-per-px 
 a slide whose level lies more than TILE_TOLERANCE off it (a scanner with another pixel size) has its tiles cut from
 the finest level at or below that pixel size and shrunk to it; their positions stay on the chosen level. A level
 above 0 is built from level 0 by 5-tap Gaussian halvings (OpenCV pyrDown, the halving bioformats2raw
---downsample-type GAUSSIAN made the training pyramids with), never read from the file's own pyramid.
+--downsample-type GAUSSIAN made the training pyramids with), never read from the file's own pyramid. The tile
+files of a field are written by --workers processes; the manifest lists them in grid order.
 """
 
 from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 from datetime import UTC, datetime
 from pathlib import Path
 
@@ -39,10 +41,23 @@ from slideviz.analysis.tiling import (
 from slideviz.analysis.tissue import mask_from_level, pick_level, pyramid_factor
 from slideviz.data.registration import read_sidecar
 from slideviz.io.reader import open_slide
+from slideviz.resources import cores
 
 SIZE_UM = 1000.0
 STRIDE_UM = 15.0  # below one hepatocyte: the outline is placed finer than a cell
 TILE_TOLERANCE = 0.05  # relative, as in ml/predict_slide_patches.py
+CHUNK = 256  # tiles handed to a writer process at a time
+
+REGION: np.ndarray | None = None  # pixels of the field being cut, inherited by the forked writer processes
+
+
+def write_tile(job: tuple[Path, int, int, int, int | None]) -> None:
+    """Cut one tile from REGION at (row, column) with this side, shrink it to written_px when given, save it."""
+    path, r0, c0, side, written_px = job
+    tile = Image.fromarray(REGION[r0:r0 + side, c0:c0 + side])
+    if written_px is not None:
+        tile = tile.resize((written_px, written_px), Image.LANCZOS)
+    tile.save(path)
 
 
 def he_slide(slides: Path, slide: str) -> tuple[Path, dict]:
@@ -68,7 +83,7 @@ def tissue_square(slides: Path, slide: str, tile_um: float) -> tuple[tuple[int, 
 
 def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: float, stride_um: float,
                  out: Path, tile_um: float = TILE_UM, target_um_per_px: float = TARGET_UM_PER_PX,
-                 tile_um_per_px: float | None = None) -> tuple[list[dict], dict]:
+                 tile_um_per_px: float | None = None, workers: int = 1) -> tuple[list[dict], dict]:
     """Write one field's overlapping tiles; return their manifest rows and the field's geometry."""
     path, sidecar = he_slide(slides, slide)
     info, levels = open_slide(path)
@@ -103,17 +118,9 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
     halvings = int(np.log2(pyramid_factor(levels[0].shape[1], levels[source].shape[1])))
     region = halved_region(levels[0], halvings, rows_read, cols_read)
 
-    def cut(y: int, x: int) -> np.ndarray:
-        """One tile's pixels from the region, shrunk to written_px when cut from a finer level."""
-        r0, c0 = round((y - top) * factor), round((x - left) * factor)
-        side = round(size_px * factor)
-        pixels = region[r0:r0 + side, c0:c0 + side]
-        if written_px is None:
-            return pixels
-        return np.asarray(Image.fromarray(pixels).resize((written_px, written_px), Image.LANCZOS))
-
     (out / "tiles" / slide).mkdir(parents=True, exist_ok=True)
-    rows = []
+    side = round(size_px * factor)
+    rows, jobs = [], []
     digits = max(3, len(str(count - 1)))  # at least three, more once an index reaches 1000
     for i, y in enumerate(ys):
         for j, x in enumerate(xs):
@@ -123,7 +130,8 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
             if tissue < MIN_TISSUE:
                 continue
             name = f"{slide}/{slide}_f{i:0{digits}d}_{j:0{digits}d}.png"
-            Image.fromarray(cut(int(y), int(x))).save(out / "tiles" / name)
+            jobs.append((out / "tiles" / name, round((int(y) - top) * factor), round((int(x) - left) * factor),
+                         side, written_px))
             rows.append({
                 "tile": name, "slide": slide, "block": sidecar["serial_block"], "animal": sidecar["animal_id"],
                 "species": sidecar["species"], "dose_mg": sidecar.get("dose_mg_per_kg"),
@@ -131,6 +139,15 @@ def export_field(slides: Path, slide: str, centre: tuple[int, int], size_um: flo
                 "size_px": size_px, "tissue": round(tissue, 4),
                 "necrosis": 0.0,  # unannotated; embed_tiles.py expects the field
             })
+    global REGION
+    REGION = region
+    if workers > 1:
+        with multiprocessing.get_context("fork").Pool(workers) as pool:
+            pool.map(write_tile, jobs, chunksize=CHUNK)
+    else:
+        for job in jobs:
+            write_tile(job)
+    REGION = None
 
     geometry = {
         "slide": slide,
@@ -172,6 +189,7 @@ def main() -> None:
     parser.add_argument("--target-um-per-px", type=float, default=TARGET_UM_PER_PX, help="as given to export_tiles.py")
     parser.add_argument("--tile-um-per-px", type=float,
                         help="the training tiles' pixel size; levels further off are cut finer and shrunk to it")
+    parser.add_argument("--workers", type=int, default=cores(), help="processes writing tiles (default: the cores)")
     args = parser.parse_args()
     if not args.field and not args.slide:
         parser.error("give at least one --field or --slide")
@@ -186,7 +204,7 @@ def main() -> None:
     rows, fields = [], {}
     for slide, centre, size_um, whole in wanted:
         found, geometry = export_field(args.slides, slide, centre, size_um, args.stride_um, args.out,
-                                       args.tile_um, args.target_um_per_px, args.tile_um_per_px)
+                                       args.tile_um, args.target_um_per_px, args.tile_um_per_px, args.workers)
         rows += found
         fields[slide] = {**geometry, "whole_slide": whole}
 

@@ -33,6 +33,7 @@ from slideviz.data.registration import read_sidecar, sha256
 from slideviz.data.schema import Registration
 from slideviz.io.crop import read_crop
 from slideviz.io.reader import open_slide
+from slideviz.resources import workers
 
 STAINS = ("gs", "cyp1a2", "cyp2d6", "cyp3a4", "cyp2e1")
 INK_DARK = 60  # brightest RGB channel under this: black ink (steatosis_slides.py DARK)
@@ -603,7 +604,8 @@ def main() -> None:
     parser.add_argument("--out", type=Path, required=True, help="run folder: maps/, measure.json, profiles.json")
     parser.add_argument("--slides", type=Path, help="measure: the registration run's slides/ folder")
     parser.add_argument("--blocks", nargs="*", help="measure: only stems containing one of these")
-    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     parser.add_argument("--threads", type=int, default=2, help="measure: dask threads per worker")
     parser.add_argument("--keep", type=Path, help="tables: keep/drop TSV (slide_stem, decision or proposal)")
     parser.add_argument("--min-grade", choices=list(GRADES), default="Fair",

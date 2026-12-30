@@ -56,6 +56,7 @@ from slideviz.analysis.outline import (
     refine_rotation,
     sweep_rotation,
 )
+from slideviz.resources import workers
 
 W_REF = 2.0  # weight of each stain's fit onto the reference against one stain pair
 MARGIN = 0.05  # rise in J a changed combination needs over the stored one
@@ -363,7 +364,8 @@ def main() -> None:
     parser.add_argument("run", type=Path, help="a registration run folder (pipeline.json, rigid/)")
     parser.add_argument("--blocks", nargs="*", help="serial blocks to pick, default all")
     parser.add_argument("--out", type=Path, help="output folder, default <run>/joint")
-    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     blocks = read_run(args.run)
     if args.blocks:

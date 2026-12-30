@@ -51,6 +51,7 @@ from slideviz.data.registration import find_sidecar, sha256
 from slideviz.data.schema import Registration, Slide
 from slideviz.io import crop
 from slideviz.io.reader import open_slide
+from slideviz.resources import workers
 
 WRITER = "scripts/liver_slides.py"
 GROW_UM = 60.0  # the liver grown this far into glass
@@ -399,7 +400,8 @@ def main() -> None:
                         help="glass colour from pixels this far from tissue, um")
     parser.add_argument("--glass-band-um", type=float, default=GLASS_BAND_UM,
                         help="glass colour from pixels up to this far beyond the grown liver, um")
-    parser.add_argument("--workers", type=int, default=8, help="slides written at once")
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="slides written at once (default: from the cores and free memory)")
     args = parser.parse_args()
     started = now()
     for folder in (args.slides, *args.masks):

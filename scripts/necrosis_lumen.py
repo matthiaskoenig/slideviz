@@ -23,6 +23,7 @@ from slideviz.analysis.tissue import lumen_mask, mask_from_level, pick_level
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import sha256
 from slideviz.io.reader import find_slide, open_slide
+from slideviz.resources import workers
 
 LUMEN_UM = dab.WORK_UM
 
@@ -104,7 +105,8 @@ def main() -> None:
     parser.add_argument("--slides", type=Path, required=True, help="H&E slides with their sidecars")
     parser.add_argument("--predictions", type=Path, required=True, help="nested necrosis predictions")
     parser.add_argument("--out", type=Path, required=True, help="a new or empty folder")
-    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit(f"{args.out} is not empty; give a new --out")

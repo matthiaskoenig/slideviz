@@ -136,6 +136,7 @@ from slideviz.analysis.pieces import (
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import find_sidecar, sha256
 from slideviz.data.schema import Registration
+from slideviz.resources import workers
 
 WRITER = "registration/liver_call.py"
 ON_LIVER = 0.5  # a piece with this share landing on reference liver is liver
@@ -1387,7 +1388,8 @@ def main() -> None:
     parser.add_argument("--within", type=Path, help="a folder of <stem>_region.npz cutting each stain's liver")
     parser.add_argument("--decisions", type=Path, help="hand calls: tab-separated, columns slide, piece, call, note")
     parser.add_argument("--blocks", nargs="+", help="only these serial_block values")
-    parser.add_argument("--workers", type=int, default=8, help="slides called at once")
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="slides called at once (default: from the cores and free memory)")
     parser.add_argument("--sheets", action="store_true", help="write one picture per block")
     args = parser.parse_args()
     started = now()

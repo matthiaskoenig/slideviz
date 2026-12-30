@@ -31,6 +31,7 @@ from slideviz.analysis.tissue import mask_from_level, pick_level, working_mask
 from slideviz.data.provenance import code_version
 from slideviz.data.registration import read_sidecar
 from slideviz.io.reader import open_slide
+from slideviz.resources import workers
 
 LOW_PCT, HIGH_PCT = 5, 99  # percentiles of the slide's profile pixels for the per-slide forms
 EDGE_BIN_UM = 50.0  # bins of distance to the section outline for the edge curve
@@ -190,7 +191,8 @@ def main() -> None:
     parser.add_argument("--stain", required=True, help="the sidecars' stain, e.g. cyp2e1")
     parser.add_argument("--blocks", nargs="*", help="only stems containing one of these")
     parser.add_argument("--out", type=Path, required=True, help="a new or empty folder")
-    parser.add_argument("--workers", type=int, default=3)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     if args.out.exists() and any(args.out.iterdir()):
         raise SystemExit(f"{args.out} is not empty; give a new --out")

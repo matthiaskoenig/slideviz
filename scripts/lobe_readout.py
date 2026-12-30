@@ -33,6 +33,7 @@ from slideviz.analysis.dab import GLASS_OD, glass_colour, stain_od
 from slideviz.analysis.tissue import mask_from_level, pick_level
 from slideviz.data.registration import read_sidecar
 from slideviz.io.reader import open_slide
+from slideviz.resources import workers
 
 NOT_MEASURED = 255
 GLASS_SIGMA_UM = 1.0
@@ -141,7 +142,8 @@ def main() -> None:
     parser.add_argument("--slides", type=Path, required=True)
     parser.add_argument("--liver", type=Path, default=None)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--workers", type=int, default=8)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
     paths = sorted(args.pre.glob("*_necrosis.npz"))

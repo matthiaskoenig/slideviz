@@ -26,6 +26,7 @@ from slideviz.data.provenance import code_version
 from slideviz.data.registration import read_sidecar
 from slideviz.data.schema import DAB_STAINS
 from slideviz.io.reader import find_slide, open_slide, slide_paths, slide_stem
+from slideviz.resources import workers
 
 METHOD = {
     "he": "per channel: 1 mm trend plus up to 4 feathered paler or darker regions",
@@ -135,7 +136,8 @@ def main() -> None:
     parser.add_argument("--predictions", type=Path, required=True, help="nested necrosis predictions")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--blocks", nargs="*", help="write fields only for stems containing one of these")
-    parser.add_argument("--workers", type=int, default=1)
+    parser.add_argument("--workers", type=int, default=workers(),
+                        help="worker processes (default: from the cores and free memory)")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=True)
 
