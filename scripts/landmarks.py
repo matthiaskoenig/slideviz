@@ -97,7 +97,7 @@ def place(block: str, stain: str, slides: Path, out: Path) -> None:
         """Put the pair count and the side to click next in the window title."""
         pairs = min(len(he_points.data), len(cyp_points.data))
         side = f"{cyp_name} (right)" if following() is cyp_points else f"{he_name} (left)"
-        viewer.title = f"{block}: {pairs} pairs, click {side} next"
+        viewer.title = f"{block}: {pairs} pairs, click {side} next (u removes the last point)"
 
     def save(event=None) -> None:
         """Write both point lists and pass the next click to the other image."""
@@ -111,6 +111,16 @@ def place(block: str, stain: str, slides: Path, out: Path) -> None:
             following().mode = "add"
         show()
 
+    def undo(viewer) -> None:
+        """Remove the point placed last and pass the next click to its image."""
+        layer = he_points if len(he_points.data) > len(cyp_points.data) else cyp_points
+        if len(layer.data):
+            layer.selected_data = set()
+            layer.data = layer.data[:-1]
+        viewer.layers.selection.active = following()
+        following().mode = "add"
+
+    viewer.bind_key("u", undo)
     he_points.events.data.connect(save)
     cyp_points.events.data.connect(save)
     viewer.layers.selection.active = following()
