@@ -7,7 +7,11 @@
 A block's slides come from the sidecars: the slide of --stain whose serial block contains the block name, and the
 reference its registration names. Points are stored as level-0 (row, col) pixels in each slide's own frame, under
 "he" for the reference and the stain's name for the moving slide; pair i is the i-th reference point with the i-th
-moving point.
+moving point. Every point shows its pair number.
+
+With --reference-points <landmarks of another stain> a new record starts with that record's reference points, and
+every click goes to the moving slide: the same vessels, in the order of their numbers. Key s leaves out the vessel
+that is next, with its reference point.
 """
 
 from __future__ import annotations
@@ -58,7 +62,7 @@ def label(slides: Path, slide: str) -> str:
     return stain_label(stain)
 
 
-def place(block: str, stain: str, slides: Path, out: Path) -> None:
+def place(block: str, stain: str, slides: Path, out: Path, reference_points: Path | None = None) -> None:
     """Open the reference and the rigidly placed moving slide side by side; clicks alternate between their points."""
     import napari
 
@@ -70,37 +74,58 @@ def place(block: str, stain: str, slides: Path, out: Path) -> None:
     affine = napari_affine(registration, he_um, cyp_um)
 
     path = out / f"{block}.json"
-    stored = json.loads(path.read_text()) if path.exists() else {"he": [], stain: []}
+    given = reference_points is not None  # the reference points are set, every click goes to the moving slide
+    if path.exists():
+        stored = json.loads(path.read_text())
+    elif given:
+        stored = {"he": json.loads((reference_points / f"{block}.json").read_text())["he"], stain: []}
+    else:
+        stored = {"he": [], stain: []}
+    numbers = {"string": "{n}", "size": 14, "color": "yellow", "anchor": "upper_left"}
 
     viewer = napari.Viewer()
     viewer.add_image(he_image, name=he_name, rgb=True, scale=(he_um * he_factor,) * 2)
     he_points = viewer.add_points(np.array(stored["he"]).reshape(-1, 2), name=f"{he_name} points",
-                                  scale=(he_um,) * 2, size=POINT_UM / he_um,
-                                  face_color="lime", border_color="black")
+                                  scale=(he_um,) * 2, size=POINT_UM / he_um, face_color="lime",
+                                  border_color="black", features={"n": np.arange(1, len(stored["he"]) + 1)},
+                                  text=numbers)
     viewer.add_image(cyp_image, name=cyp_name, rgb=True, scale=(cyp_um * cyp_factor,) * 2,
                      affine=affine)
     cyp_points = viewer.add_points(np.array(stored[stain]).reshape(-1, 2),
                                    name=f"{cyp_name} points", scale=(cyp_um,) * 2, affine=affine,
-                                   size=POINT_UM / cyp_um, face_color="magenta",
-                                   border_color="black")
+                                   size=POINT_UM / cyp_um, face_color="magenta", border_color="black",
+                                   features={"n": np.arange(1, len(stored[stain]) + 1)}, text=numbers)
     for layer in (he_points, cyp_points):
-        layer.feature_defaults = {}
+        layer.feature_defaults = {"n": 0}
         layer.mode = "add"
+    if given:
+        he_points.mode = "pan_zoom"
     viewer.grid.enabled = True
     viewer.grid.stride = 2  # each image with its points in one panel
 
     def following():
         """The points layer the next click belongs to: the moving slide while it trails the reference."""
-        return cyp_points if len(he_points.data) > len(cyp_points.data) else he_points
+        return cyp_points if given or len(he_points.data) > len(cyp_points.data) else he_points
 
     def show() -> None:
         """Put the pair count and the side to click next in the window title."""
         pairs = min(len(he_points.data), len(cyp_points.data))
         side = f"{cyp_name} (right)" if following() is cyp_points else f"{he_name} (left)"
-        viewer.title = f"{block}: {pairs} pairs, click {side} next (u removes the last point)"
+        if not given:
+            viewer.title = f"{block}: {pairs} pairs, click {side} next (u removes the last point)"
+        elif pairs < len(he_points.data):
+            viewer.title = (f"{block}: {pairs} pairs, click vessel {pairs + 1} on {side} "
+                            f"(u removes the last point, s leaves this vessel out)")
+        else:
+            viewer.title = f"{block}: all {pairs} pairs placed, close the window"
 
     def save(event=None) -> None:
         """Write both point lists and pass the next click to the other image."""
+        if given and len(cyp_points.data) > len(he_points.data):
+            cyp_points.data = cyp_points.data[:len(he_points.data)]  # no reference point is left for this click
+            return
+        for layer in (he_points, cyp_points):
+            layer.features = {"n": np.arange(1, len(layer.data) + 1)}
         record = {"block": block, "stain": stain, "he_slide": he, f"{stain}_slide": cyp,
                   "he": he_points.data.round(1).tolist(),
                   stain: cyp_points.data.round(1).tolist()}
@@ -113,14 +138,20 @@ def place(block: str, stain: str, slides: Path, out: Path) -> None:
 
     def undo(viewer) -> None:
         """Remove the point placed last and pass the next click to its image."""
-        layer = he_points if len(he_points.data) > len(cyp_points.data) else cyp_points
+        layer = he_points if not given and len(he_points.data) > len(cyp_points.data) else cyp_points
         if len(layer.data):
             layer.selected_data = set()
             layer.data = layer.data[:-1]
         viewer.layers.selection.active = following()
         following().mode = "add"
 
+    def leave_out(viewer) -> None:
+        """Remove the reference point of the vessel that is next."""
+        if given and len(cyp_points.data) < len(he_points.data):
+            he_points.data = np.delete(he_points.data, len(cyp_points.data), axis=0)
+
     viewer.bind_key("u", undo)
+    viewer.bind_key("s", leave_out)
     he_points.events.data.connect(save)
     cyp_points.events.data.connect(save)
     viewer.layers.selection.active = following()
@@ -199,6 +230,8 @@ def main() -> None:
     parser.add_argument("--slides", type=Path, required=True, help="slides with their sidecars")
     parser.add_argument("--stain", default=None, help="place and cache: the moving slide's stain, e.g. cyp2e1")
     parser.add_argument("--out", type=Path, required=True, help="landmark directory")
+    parser.add_argument("--reference-points", type=Path, default=None,
+                        help="place: landmark directory of another stain whose reference points a new record takes")
     parser.add_argument("--fields", nargs="*", default=[],
                         help="name=directory of <slide>_nonrigid.npz")
     args = parser.parse_args()
@@ -206,7 +239,7 @@ def main() -> None:
     if args.command == "place":
         if len(args.block) != 1 or not args.stain:
             parser.error("place takes exactly one block and --stain")
-        place(args.block[0], args.stain, args.slides, args.out)
+        place(args.block[0], args.stain, args.slides, args.out, args.reference_points)
     elif args.command == "cache":
         if not args.stain:
             parser.error("cache takes --stain")
