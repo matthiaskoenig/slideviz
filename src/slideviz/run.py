@@ -77,8 +77,8 @@ READOUT = REPO / "scripts" / "dab_readout.py"
 READOUT_RECORD = "dab_readout.json"  # the readout's run record, written by dab_readout.py
 # the HTML report after a step (slideviz.report) is stopped after this long
 REPORT_TIMEOUT_S = 1800
-# Okabe-Ito, readable with colour vision deficiency; markers tell lobes apart as well
-COLOURS = ["#0072B2", "#E69F00", "#009E73", "#D55E00", "#CC79A7", "#56B4E9", "#F0E442", "#000000"]
+# the results plot colours a panel by its quantity: necrotic share vermillion, stained share grey; series by marker and shade
+NECROSIS_COLOUR, STAIN_COLOUR = "#D55E00", "#555555"
 MARKERS = ["o", "s", "^", "D", "v", "P", "X", "*"]
 TABLE = ["original_name", "stem", "dose_mg_per_kg", "animal", "lobe", "stain", "pixel_size_um", "width", "height",
          "scenes", "status", "source_path"]
@@ -381,6 +381,7 @@ def figure(rows: list[dict], out: Path) -> None:
 
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.colors import to_rgb
 
     doses = sorted({r["dose_mg_per_kg"] for r in rows})
     lobes = sorted({r["lobe"] for r in rows}, key=lobe_rank)
@@ -393,11 +394,13 @@ def figure(rows: list[dict], out: Path) -> None:
         # x by dose with one series per lobe, or x by lobe with one series per dose
         groups, series = (doses, lobes) if by == "dose" else (lobes, doses)
         on_x, in_series = ("dose_mg_per_kg", "lobe") if by == "dose" else ("lobe", "dose_mg_per_kg")
+        base = to_rgb(NECROSIS_COLOUR if key == "necrotic_pct" else STAIN_COLOUR)
         for k, name in enumerate(series):
             points = [r for r in rows if r[in_series] == name and r.get(key) is not None]
             x = [groups.index(r[on_x]) + 0.08 * (k - (len(series) - 1) / 2) for r in points]
+            strength = 0.25 + 0.75 * k / (len(series) - 1) if len(series) > 1 else 1.0  # light to full over the series
             ax.scatter(x, [r[key] for r in points], marker=MARKERS[k % len(MARKERS)], s=28,
-                       color=COLOURS[k % len(COLOURS)], edgecolor="black", linewidth=0.4,
+                       color=[tuple(1 - strength * (1 - c) for c in base)], edgecolor="black", linewidth=0.4,
                        label=name if by == "dose" else f"{name} mg/kg", zorder=3)
         for g, group in enumerate(groups if by == "dose" else []):  # a mean per lobe would mix the doses
             values = [r[key] for r in rows if r.get(key) is not None and r[on_x] == group]
