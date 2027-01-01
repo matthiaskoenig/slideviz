@@ -15,14 +15,14 @@ CALL_NOT_MEASURED = 255
 NECROSIS_RECORD = "necrosis_slides.json"  # the run's areas, beside its maps
 CALL_BAND_ROWS = 256  # level rows binned at a time, which keeps the temporary arrays to tens of MB
 
-# the necrotic call as a see-through cyan area; over the gold CYP2E1 steps it mixes to green
-CALL_RGB = (0.0, 234 / 255, 248 / 255)
+# the necrotic call as a see-through vermillion area (Okabe-Ito)
+CALL_RGB = (213 / 255, 94 / 255, 0.0)
 CALL_OPACITY = 0.42
 # a necrosis call map is shown on the H&E level nearest this, about 80 MB for a mouse slide
 CALL_SHOWN_UM = 0.9
 # or on the first coarser level within this many pixels; a rat slide's 0.9 um level holds about 600 MB
 CALL_SHOWN_MAX_PX = 160_000_000
-# how napari draws a necrotic call: 1 in see-through cyan, 0 clear, no blend between the two
+# how napari draws a necrotic call: 1 in see-through vermillion, 0 clear, no blend between the two
 CALL_LOOK = {
     "colormap": {"colors": [[0.0, 0.0, 0.0, 0.0], [*CALL_RGB, 1.0]], "controls": [0.0, 0.5, 1.0],
                  "interpolation": "zero", "name": "necrotic call"},

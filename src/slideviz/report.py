@@ -34,7 +34,7 @@ THUMB_PX = 900
 JPEG_QUALITY = 85
 WORKERS = 8
 # the necrosis map as the viewer draws it (prediction.CALL_LOOK)
-CALL_RGB = np.array((0, 234, 248), np.float32)
+CALL_RGB = np.array((213, 94, 0), np.float32)
 CALL_OPACITY = 0.42
 # a step whose log exists without its record: it failed, or it runs at this moment
 UNFINISHED = "failed or still running"
