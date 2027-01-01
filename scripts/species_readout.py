@@ -57,12 +57,12 @@ TISSUE_SETTINGS = ("LUMEN_OPEN_UM", "LUMEN_MIN_UM2", "RIM_UM")
 SETTINGS = ("INK_DARK", "INK_RATIO", "INK_BROWN", "INK_MIN_UM2", "INK_EDGE_UM", "INK_GROW_UM", "FLAT_MAX",
             "RULE", "GS_MIN_UM2", "PROFILE_UM", "DIST_STEP_UM", "DIST_MAX_UM", "P_BINS", "MIN_BIN_MM2")
 RANK = {name: i for i, name in enumerate(GRADES)}  # Excellent 0 to Bad 3
-# Okabe-Ito colour, line style and marker per stain
-COLOURS = {"gs": "#0072B2", "cyp1a2": "#D55E00", "cyp2d6": "#009E73", "cyp3a4": "#CC79A7", "cyp2e1": "#E69F00"}
+# colour, line style and marker per stain: GS green, the CYP stains black and grey
+COLOURS = {"gs": "#009E73", "cyp1a2": "#000000", "cyp2d6": "#555555", "cyp3a4": "#8A8A8A", "cyp2e1": "#000000"}
 STYLES = {"gs": "-", "cyp1a2": "--", "cyp2d6": "-.", "cyp3a4": ":", "cyp2e1": (0, (8, 2, 2, 2, 2, 2))}
 MARKERS = {"gs": "o", "cyp1a2": "s", "cyp2d6": "^", "cyp3a4": "D", "cyp2e1": "v"}
 NAMES = {"gs": "GS", "cyp1a2": "CYP1A2", "cyp2d6": "CYP2D6", "cyp3a4": "CYP3A4", "cyp2e1": "CYP2E1"}
-LIVER_GREY, ZONE_RGB, CYP_RGB = (222, 222, 222), (0, 114, 178), (230, 159, 0)  # Okabe-Ito blue and orange
+LIVER_GREY, ZONE_RGB, CYP_RGB = (217, 217, 217), (0, 158, 115), (58, 58, 58)  # light grey, green, dark grey
 
 
 def now() -> str:
@@ -455,7 +455,7 @@ def tables_step(args: argparse.Namespace) -> None:
 
 
 def overlay(out: Path, block: dict, rows: list[dict]) -> np.ndarray | None:
-    """Thumbnail of one block: measured liver grey, CYP2E1 positive orange, GS zones blue on top."""
+    """Thumbnail of one block: measured liver light grey, CYP2E1 positive dark grey, GS zones green on top."""
     cyp = next((r for r in rows if r["stain"] == "cyp2e1"), None)
     if cyp is None or not block.get("reference"):
         return None
@@ -512,7 +512,7 @@ def figure_step(args: argparse.Namespace) -> None:
         ax.set_xlim(-10, DIST_MAX_UM)
         ax.grid(color="#dddddd", linewidth=0.6)
         ax.legend(fontsize=8, frameon=False, title="stain (registration grade)", title_fontsize=8)
-    fig.suptitle("Species set: GS zones (blue, slide-wide rule) and CYP2E1-positive liver (orange, window rule) on the "
+    fig.suptitle("Species set: GS zones (green, slide-wide rule) and CYP2E1-positive liver (dark grey, window rule) on the "
                  "H&E grid; positive share along the distance to GS", fontsize=11)
     fig.tight_layout()
     fig.savefig(args.png, dpi=130)
