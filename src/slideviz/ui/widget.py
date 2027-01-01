@@ -153,12 +153,14 @@ ATTENTION_SHOWN_LOG2 = (-2.0, 2.0)  # a quarter to four times an even spread ove
 ATTENTION_OPACITY = 0.8
 
 # class maps beside the predictions, per H&E slide on one of its pyramid levels (classes: 0 clear, k in colour k):
-# suffix -> (what the layer shows, RGB per class); the fat map of the steatosis readout and the GS zones
+# suffix -> (what the layer shows, RGB per class, class 1 as a line); the fat map of the steatosis readout and the
+# GS zones
 CLASS_MAPS = {
-    "_steatosis_view.npz": ("fat, blue macro, orange micro (transformer)", [(0, 114, 178), (230, 159, 0)]),
-    "_gs_zone.npz": ("GS central zone, lobule border (from GS)", [(0, 158, 115), (0, 0, 0)]),
+    "_steatosis_view.npz": ("fat, blue macro, orange micro (transformer)", [(0, 114, 178), (230, 159, 0)], False),
+    "_gs_zone.npz": ("GS central zone outline, lobule border (from GS)", [(0, 158, 115), (0, 0, 0)], True),
 }
 CLASS_OPACITY = 0.42
+LINE_PX = 2  # width of an outlined class's line in map pixels, with one black pixel on either side
 
 # scripts/zonation_layers.py output beside the predictions, per DAB slide: its landscape and lobule borders
 LOBULES_SUFFIX = "_lobules.npz"
@@ -331,14 +333,27 @@ def attention_layer(path: Path, animal: str, reference: str) -> Image:
                  blending="translucent_no_depth", visible=False)
 
 
-def class_layer(path: Path, animal: str, reference: str, what: str, colours: list) -> Image:
+def outlined(classes):
+    """A class map with class 1 cut down to its rim, a black pixel (class 2) on either side of the rim."""
+    import numpy as np
+    from scipy.ndimage import binary_dilation, binary_erosion
+
+    zone = classes == 1
+    inner = binary_erosion(zone, iterations=LINE_PX)
+    out = np.where(classes == 2, 2, 0).astype(np.uint8)
+    out[(binary_dilation(zone) & ~zone) | (inner & ~binary_erosion(inner))] = 2
+    out[zone & ~inner] = 1
+    return out
+
+
+def class_layer(path: Path, animal: str, reference: str, what: str, colours: list, line: bool = False) -> Image:
     """A stored class map of one H&E slide as a hidden layer on its grid: class k in colour k, 0 clear."""
     import numpy as np
 
     with np.load(path) as stored:
         if str(stored["reference"]) != reference:
             raise ValueError(f"drawn on {stored['reference']}, not on {reference}")
-        classes = stored["classes"]
+        classes = outlined(stored["classes"]) if line else stored["classes"]
         um = float(stored["um_per_px"])
         offset = tuple(float(v) for v in stored["offset_um"])
     rgba = [(0.0, 0.0, 0.0, 0.0)] + [(r / 255, g / 255, b / 255, 1.0) for r, g, b in colours]
@@ -347,8 +362,8 @@ def class_layer(path: Path, animal: str, reference: str, what: str, colours: lis
     limits = (-0.5, len(rgba) - 0.5)
     # a pyramid level's pixel q is centred on level-0 pixel factor * q, where napari puts it with no shift
     return Image(classes, name=layer_name(animal, what), colormap=colormap, contrast_limits=limits,
-                 scale=(um, um), translate=offset, units="um", interpolation2d="nearest", opacity=CLASS_OPACITY,
-                 blending="translucent_no_depth", visible=False)
+                 scale=(um, um), translate=offset, units="um", interpolation2d="nearest",
+                 opacity=1.0 if line else CLASS_OPACITY, blending="translucent_no_depth", visible=False)
 
 
 def sidecar_folder(row) -> Path:
@@ -963,14 +978,14 @@ class SlideList(QWidget):
             directory = settings.predictions_dir(Path(row["directory"]))
             if directory is None or not directory.is_dir():
                 continue
-            for suffix, (what, colours) in CLASS_MAPS.items():
+            for suffix, (what, colours, line) in CLASS_MAPS.items():
                 path = directory / f"{slide_stem(row)}{suffix}"
                 if not path.exists():
                     continue
                 scan = scan_label(row)
                 try:
                     layer = class_layer(path, animal_name(row["serial_block"], row["substance"]), slide_stem(row),
-                                        f"{what} {scan}" if scan else what, colours)
+                                        f"{what} {scan}" if scan else what, colours, line)
                 except (OSError, ValueError, KeyError) as exc:
                     log.exception("could not load %s", path)
                     self.status.setText(f"{path.name}: {type(exc).__name__}: {exc}")
