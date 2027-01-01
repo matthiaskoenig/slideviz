@@ -304,7 +304,7 @@ def main() -> None:
                 image = s["picture"]
                 sheet.paste(image, (x + (THUMB - image.width) // 2, y + (THUMB - image.height) // 2))
                 if s["off"] > OFF:
-                    draw.rectangle([x, y, x + THUMB - 1, y + THUMB - 1], outline=(213, 94, 0), width=4)
+                    draw.rectangle([x, y, x + THUMB - 1, y + THUMB - 1], outline=(0, 0, 0), width=4)
         sheet.save(args.out / f"sheet_{dose}mg.png")
     checked = sum(1 for s in (v for a in done.values() for v in a.values()) if s["off"] > OFF)
     print(f"{len(rows)} lobe slides from {len(found)} slides of {len(animals)} animals; {checked} slides off by more "

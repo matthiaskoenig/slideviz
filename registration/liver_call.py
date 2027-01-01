@@ -99,10 +99,10 @@ PAD_PX = 3  # shape-match canvas margin beyond the moving mask's farthest pixel 
 CALLS = ("liver", "not liver", "second section", "unmatched")
 SHEET_UM = 25.0  # pixel size of the sheets
 ALPHA = 0.45  # fill opacity on the sheets
-# Okabe-Ito
-COLOURS = {"liver": (0, 158, 115), "not liver": (213, 94, 0), "second section": (204, 121, 167),
+# Okabe-Ito, grey and black
+COLOURS = {"liver": (0, 158, 115), "not liver": (119, 119, 119), "second section": (204, 121, 167),
            "outside the region": (86, 180, 233), "unmatched": (230, 159, 0), "mixed": (240, 228, 66),
-           "flagged part": (0, 114, 178)}
+           "flagged part": (0, 0, 0)}
 FILL = ("liver", "not liver", "second section", "outside the region")
 SETTINGS = {"on_liver": ON_LIVER, "on_other": ON_OTHER, "mixed": MIXED, "small_mm2": SMALL_MM2, "near_um": NEAR_UM,
             "shape_um": SHAPE_UM, "match_dice": MATCH_DICE, "match_margin": MATCH_MARGIN, "union_um": UNION_UM,
