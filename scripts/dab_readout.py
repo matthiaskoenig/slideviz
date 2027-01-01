@@ -2,11 +2,14 @@
 
     uv run python scripts/dab_readout.py --slides <dir> --out <new dir> [--stain cyp2e1 ...] \
         [--necrosis <necrosis_slides.py run>] [--blocks <block> ...] [--workers <n>] [--sheet <png>]
+
+With a necrosis map, circles.tsv holds the necrotic and the positive share of every circle on a hexagonal grid.
 """
 
 from __future__ import annotations
 
 import argparse
+import csv
 import json
 import math
 from datetime import UTC, datetime
@@ -15,6 +18,7 @@ from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
+from scipy.stats import spearmanr
 
 from slideviz.analysis import dab, tissue
 from slideviz.analysis.dab import (
@@ -40,6 +44,10 @@ from slideviz.io.reader import open_slide
 from slideviz.resources import workers
 
 NECROTIC_MIN_SHARE = 0.01  # below 1 % of the covered tissue necrotic (specks on the controls), no necrotic readout
+CIRCLE_UM = 600  # circle diameter and distance between the centres of neighbouring circles
+CIRCLE_TISSUE_MIN = 0.5  # share of a circle that has to be counted tissue
+CIRCLES_MIN = 5  # circles needed for the rank correlation
+CIRCLES_NECROTIC_MIN = 2  # circles with necrosis needed for the rank correlation
 DAB_SETTINGS = ("GLASS_OD", "SMOOTH_UM", "WINDOW_UM", "STEP_UM", "CELL_UM", "LOW_Q", "HIGH_Q",
                 "MIDPOINT", "CONTRAST_MIN", "WINDOW_TISSUE_MIN", "STEPS", "POSITION_SCALE", "NO_TISSUE")
 TISSUE_SETTINGS = ("LUMEN_OPEN_UM", "LUMEN_MIN_UM2", "RIM_UM")
@@ -75,9 +83,40 @@ def dice(a: np.ndarray, b: np.ndarray) -> float | None:
     return round(2 * float((a & b).sum()) / size, 3) if size else None
 
 
+def hex_centres(shape: tuple[int, int], spacing: float) -> np.ndarray:
+    """(n, 2) rows and columns of a hexagonal grid with the given centre spacing in pixels."""
+    rows = np.arange(spacing / 2, shape[0], spacing * math.sqrt(3) / 2)
+    centres = [(row, col) for i, row in enumerate(rows)
+               for col in np.arange(spacing / 2 + (i % 2) * spacing / 2, shape[1], spacing)]
+    return np.round(np.array(centres)).astype(int).reshape(-1, 2)
+
+
+def circle_shares(hit: np.ndarray, dead: np.ndarray, counted: np.ndarray,
+                  um_per_px: float) -> list[tuple[int, int, float, float]]:
+    """Row, column, necrotic and positive percent of the counted tissue in each circle of the hexagonal grid."""
+    radius = CIRCLE_UM / 2 / um_per_px
+    reach = math.ceil(radius)
+    y, x = np.mgrid[-reach:reach + 1, -reach:reach + 1]
+    disk = x * x + y * y <= radius * radius
+    full = int(disk.sum())
+    found = []
+    for row, col in hex_centres(counted.shape, CIRCLE_UM / um_per_px):
+        top, left = max(row - reach, 0), max(col - reach, 0)
+        window = np.s_[top:row + reach + 1, left:col + reach + 1]
+        tissue_here = counted[window]
+        part = disk[top - row + reach:, left - col + reach:]
+        inside = part[:tissue_here.shape[0], :tissue_here.shape[1]] & tissue_here
+        size = int(inside.sum())
+        if size >= CIRCLE_TISSUE_MIN * full:
+            found.append((int(row), int(col), round(100 * float((dead[window] & inside).sum()) / size, 2),
+                          round(100 * float((hit[window] & inside).sum()) / size, 2)))
+    return found
+
+
 def readout(rgb: np.ndarray, glass: np.ndarray, outline: np.ndarray, um_per_px: float,
-            necrosis: tuple[np.ndarray, np.ndarray] | None) -> tuple[dict, np.ndarray, np.ndarray]:
-    """Numbers, positive map and stored position for one RGB level, split by necrosis when given."""
+            necrosis: tuple[np.ndarray, np.ndarray] | None,
+            ) -> tuple[dict, np.ndarray, np.ndarray, list[tuple[int, int, float, float]]]:
+    """Numbers, positive map, stored position and circle shares for one RGB level, split by necrosis when given."""
     positive, smoothed, levels = relative_readout(rgb, glass, outline, um_per_px)
     in_tissue = positive != 2
     position = relative_position(smoothed, in_tissue, levels)
@@ -91,6 +130,7 @@ def readout(rgb: np.ndarray, glass: np.ndarray, outline: np.ndarray, um_per_px: 
         "steps_pct": shares(pixels["steps"]),
         "flat_windows": levels.flat_fraction,
     }
+    circles = []
     if necrosis is not None:
         necrotic, covered = necrosis
         surviving = in_tissue & covered & ~necrotic
@@ -113,7 +153,17 @@ def readout(rgb: np.ndarray, glass: np.ndarray, outline: np.ndarray, um_per_px: 
             "steps_necrotic_pct": shares(pixels["steps_necrotic"]) if enough else None,
             "dice_positive_necrotic": dice(hit & covered, dead) if enough else None,
         }
-    return numbers | {"pixels": pixels}, positive, position
+        circles = circle_shares(hit, dead, in_tissue & covered, um_per_px)
+        with_necrosis = sum(necrotic_pct > 0 for _, _, necrotic_pct, _ in circles)
+        rho = math.nan
+        if enough and len(circles) >= CIRCLES_MIN and with_necrosis >= CIRCLES_NECROTIC_MIN:
+            rho = float(spearmanr([c[3] for c in circles], [c[2] for c in circles]).statistic)
+        numbers |= {
+            "circles": len(circles),
+            "circles_necrotic": with_necrosis,
+            "spearman_rho": None if math.isnan(rho) else round(rho, 3),
+        }
+    return numbers | {"pixels": pixels}, positive, position, circles
 
 
 def measure(job: tuple) -> dict:
@@ -152,7 +202,7 @@ def measure(job: tuple) -> dict:
         necrotic, measured, calls_meta = calls_on_level(calls, he_shapes, index)
         necrosis = (necrotic, measured)
 
-    numbers, _, position = readout(np.asarray(warped[index]), glass, outline, um_per_px, necrosis)
+    numbers, _, position, circles = readout(np.asarray(warped[index]), glass, outline, um_per_px, necrosis)
     row = {
         "he": reference,
         "dose_mg_per_kg": side.get("dose_mg_per_kg"),
@@ -183,7 +233,7 @@ def measure(job: tuple) -> dict:
                         reference=reference, meta=json.dumps(meta))
     print(f"{cyp_stem}: {row['positive_pct']}% positive, surviving {row.get('positive_surviving_pct')}%, "
           f"necrotic {row.get('necrotic_pct')}%", flush=True)
-    return {"stem": cyp_stem, "row": row, "um_per_px": um_per_px,
+    return {"stem": cyp_stem, "row": row, "um_per_px": um_per_px, "circles": circles,
             "raw": np.asarray(warped[min(index + 2, len(warped) - 1)]),
             "steps": gradient_steps(position[::SHEET_STRIDE, ::SHEET_STRIDE])}
 
@@ -305,11 +355,23 @@ def main() -> None:
         "work_um_per_px": round(results[0]["um_per_px"], 4),
         "map": f"position between the window's low (0) and high ({POSITION_SCALE}) DAB per working pixel, "
                f"uint8, {NO_TISSUE} outside the tissue; steps from dab.gradient_steps",
+        "circles": f"circles.tsv: circles of {CIRCLE_UM} um on a hexagonal grid, centres {CIRCLE_UM} um apart "
+                   f"(row and column on the working grid), kept when at least {CIRCLE_TISSUE_MIN:.0%} of the circle "
+                   "is tissue the necrosis map covers; necrotic and positive percent of that tissue; spearman_rho "
+                   f"ranks the two over a slide's circles, from {CIRCLES_MIN} circles, {CIRCLES_NECROTIC_MIN} of them "
+                   f"with necrosis, on slides with at least {NECROTIC_MIN_SHARE:.0%} necrotic tissue"
+        if necrosis_run is not None else None,
         "settings": settings,
         "references": references,
         "slides_measured": {r["stem"]: r["row"] for r in results},
     }
     (args.out / "dab_readout.json").write_text(json.dumps(record, indent=1))
+    if necrosis_run is not None:
+        with (args.out / "circles.tsv").open("w", newline="") as handle:
+            table = csv.writer(handle, delimiter="\t", lineterminator="\n")
+            table.writerow(["slide", "reference", "circle_row", "circle_col", "necrotic_pct", "positive_pct"])
+            table.writerows([r["stem"], r["row"]["he"], y, x, f"{necrotic_pct:.2f}", f"{positive_pct:.2f}"]
+                            for r in results for y, x, necrotic_pct, positive_pct in r["circles"])
     if args.sheet:
         write_sheet(results, args.sheet)
     print(f"{len(results)} slides, written to {args.out}")

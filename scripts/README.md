@@ -14,7 +14,7 @@ simulator (voxstrata), `wall_class_check.py` checks the lumen classes they use.
 | `export_field_tiles.py` | overlapping tiles over a whole slide or a field |
 | `necrosis_lumen.py`, `necrosis_slides.py` | lumen masks (from `ml/predict_slide.py` predictions), then the necrosis map's calls and areas |
 | `necrosis_run.py` | necrosis maps and calls of every H&E in a folder, by the model folder or by the heads fitted without the animal |
-| `flatten_fields.py`, `dab_readout.py` | display flattening fields (`flatten/`, read by the viewer only); the DAB readout of every IHC stain on raw pixels |
+| `flatten_fields.py`, `dab_readout.py` | display flattening fields (`flatten/`, read by the viewer only); the DAB readout of every IHC stain on raw pixels; with a necrosis map also `circles.tsv`, the necrotic and the positive share per 600 µm circle, and their rank correlation per slide in the run record |
 | `readout_run.py` | the DAB readout and the results table of a slide set on an existing registration run and necrosis run |
 | `species_readout.py` | DAB readout of the species set on its H&E grid: stained share, GS zones, lobules and stain profiles |
 | `zonation_layers.py`, `zonation_profiles.py` | zonation landscape and lobule borders per DAB slide, then stain profiles along the lobule position |
