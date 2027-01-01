@@ -56,7 +56,7 @@ COLUMNS = 4
 PANEL_PX = 300
 CAPTION_PX = 22
 SHEET_STRIDE = 4  # the sheet reads every 4th map pixel
-NEGATIVE, POSITIVE, OUTSIDE = (236, 236, 244), (139, 69, 19), (154, 154, 154)
+NEGATIVE, POSITIVE, OUTSIDE = (217, 217, 217), (58, 58, 58), (255, 255, 255)  # light to dark grey, white outside
 # one colour per step from negative to positive, then outside, indexed by gradient_steps
 STEP_COLOURS = np.array([*np.linspace(NEGATIVE, POSITIVE, STEPS), OUTSIDE]).round().astype(np.uint8)
 
