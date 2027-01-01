@@ -23,7 +23,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 from scipy.ndimage import binary_dilation
 
-BLUE, VERMILLION, GREEN, ORANGE = "#0072B2", "#D55E00", "#009E73", "#E69F00"
+BLACK, GREY = "#000000", "#777777"
 STYLES = [("-", "o"), ("--", "s"), (":", "^"), ("-.", "D")]
 EDGE_UM = (-25.0, 25.0)  # the band pair at the map's edge
 CELL_UM = 100.0
@@ -76,14 +76,14 @@ def figure_bands(he: str, bands: dict[str, list[dict]], summary: dict, counting:
                     if r["cytoplasm"] and info["far_cytoplasm_dab"] else np.nan for r in rows]
             tag = " (counts)" if counting.get(slide) else ""
             ls, mk = STYLES[k % 4]
-            left.plot(x, dens, ls, marker=mk, color=BLUE, mfc="white", label=f"{short(slide)}{tag}: positive nuclei")
-            left.plot(x, cyto, ls, marker=mk, color=VERMILLION, mfc=VERMILLION,
+            left.plot(x, dens, ls, marker=mk, color=BLACK, mfc="white", label=f"{short(slide)}{tag}: positive nuclei")
+            left.plot(x, cyto, ls, marker=mk, color=GREY, mfc=GREY,
                       label=f"{short(slide)}{tag}: cytoplasm DAB")
             k += 1
         elif info["stain"] == "he":
-            right.plot(x, ratio(rows, "rbc", "he_tissue", 100), "-", marker="o", color=GREEN, mfc="white",
+            right.plot(x, ratio(rows, "rbc", "he_tissue", 100), "-", marker="o", color=BLACK, mfc="white",
                        label="red cells, % of H&E tissue")
-            right.plot(x, ratio(rows, "pool", "he_tissue", 100), "--", marker="s", color=GREEN, mfc=GREEN,
+            right.plot(x, ratio(rows, "pool", "he_tissue", 100), "--", marker="s", color=BLACK, mfc=BLACK,
                        label="red-cell pools, % of H&E tissue")
     j = 0
     for slide, rows in bands.items():
@@ -92,7 +92,7 @@ def figure_bands(he: str, bands: dict[str, list[dict]], summary: dict, counting:
         ls, mk = STYLES[(j + 2) % 4]
         x = [band_x(r["band_lo_um"], r["band_hi_um"]) for r in rows]
         tag = " (counts)" if counting.get(slide) else ""
-        right.plot(x, ratio(rows, "cyp_positive", "cyp_tissue", 100), ls, marker=mk, color=ORANGE, mfc="white",
+        right.plot(x, ratio(rows, "cyp_positive", "cyp_tissue", 100), ls, marker=mk, color=GREY, mfc="white",
                    label=f"{short(slide)}{tag}: CYP1A2 positive %")
         j += 1
     for ax, ylabel in ((left, "relative to tissue >= 400 um outside the map"), (right, "% of tissue")):
