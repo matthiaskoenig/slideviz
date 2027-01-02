@@ -14,6 +14,7 @@ simulator (voxstrata), `wall_class_check.py` checks the lumen classes they use.
 | `export_field_tiles.py` | overlapping tiles over a whole slide or a field |
 | `necrosis_lumen.py`, `necrosis_slides.py` | lumen masks (from `ml/predict_slide.py` predictions), then the necrosis map's calls and areas |
 | `necrosis_run.py` | necrosis maps and calls of every H&E in a folder, by the model folder or by the heads fitted without the animal |
+| `necrosis_regions.py` | the necrotic regions of every slide from the calls: number, sizes and the share of the necrosis in the largest region |
 | `flatten_fields.py`, `dab_readout.py` | display flattening fields (`flatten/`, read by the viewer only); the DAB readout of every IHC stain on raw pixels; with a necrosis map also `circles.tsv`, the necrotic and the positive share per 600 µm circle, and their rank correlation per slide in the run record |
 | `readout_run.py` | the DAB readout and the results table of a slide set on an existing registration run and necrosis run |
 | `species_readout.py` | DAB readout of the species set on its H&E grid: stained share, GS zones, lobules and stain profiles |
@@ -52,6 +53,7 @@ calls the mined patches come from, lumen maps.
 | 3 | `ml/train_patch_head.py` | one head per held-out animal |
 | 4 | `necrosis_run.py --heads --embeddings --lumen --model` | necrosis maps, calls and areas, each slide by the head fitted without its animal |
 | 5 | `readout_run.py` | CYP2E1 readout on the H&E grid and the results table |
+| 6 | `necrosis_regions.py` | necrotic regions per slide |
 
 Also on the dose series: `zonation_layers.py --stain cyp2e1` and `zonation_profiles.py --stain cyp2e1` on
 `<run>/registration/slides` (lobules and CYP2E1 profiles), `flatten_fields.py` (display fields for `flatten/`, from

@@ -21,7 +21,7 @@ REFINE_WINDOW_DEG = 3.0
 # beyond this from the best angle counts as a rival peak
 PEAK_SEPARATION_DEG = 20.0
 
-MIN_DICE = 0.90  # below this whole-outline Dice, a pair is rejected and starts from a piece
+MIN_DICE = 0.90  # below this whole-outline Dice, a pair starts from its best-fitting piece
 WEAK_SHARPNESS = 0.03  # below this, confirm the angle by intensity
 AREA_RATIO_LIMIT = 0.25
 
